@@ -1,0 +1,164 @@
+package s
+import android.content.Context
+import android.graphics.*
+import android.util.AttributeSet
+import android.view.*
+import kotlin.math.*
+
+class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
+    var onStatus: (String) -> Unit = {}
+    var onEdit: (Part) -> Unit = {}
+    var onSave: (String) -> Unit = {}
+    var mode = "Move"
+        set(v) { field = v; pending = null; invalidate() }
+    private val caps = mutableMapOf<Int, DoubleArray>()
+    private val undo = ArrayDeque<Circuit>(); private val redo = ArrayDeque<Circuit>()
+    var c = Circuit(); private set
+    private var res = solve(c)
+    private var fresh = true; private var last = 0L; private var shown = 0L
+    private var sel: Int? = null; private var wire = -1; private var pending: Int? = null
+    private var zoom = resources.displayMetrics.density * 1.2f; private var ox = 0f; private var oy = 0f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private fun col(id: Int) = resources.getColor(id, context.theme)
+    private val tints = resources.getIntArray(R.array.led_tints)
+    private fun str(id: Int) = context.getString(id)
+
+    fun load(n: Circuit) { c = n; sel = null; wire = -1; pending = null; fresh = true; res = solve(c, caps); onSave(c.toJson()); report(); invalidate() }
+    fun change(n: Circuit) { if (n != c) { undo.addLast(c); if (undo.size > 100) undo.removeFirst(); redo.clear(); val s = sel; load(n); sel = s; report() } }
+    fun undo() { undo.removeLastOrNull()?.let { redo.addLast(c); load(it) } }
+    fun redo() { redo.removeLastOrNull()?.let { undo.addLast(c); load(it) } }
+    fun discharge() { caps.clear(); load(c) }
+    fun setValue(id: Int, v: Double) = change(c.copy(parts = c.parts.map { if (it.id == id) it.copy(v = v) else it }))
+    fun add(t: Int) {
+        if (c.parts.size >= 40) return
+        val id = (c.parts.maxOfOrNull { it.id } ?: 0) + 1
+        caps.remove(id)
+        val x = ((width / 2 - ox) / zoom / 20).roundToInt() * 20f
+        val y = (((height / 2 - oy) / zoom + (c.parts.size % 5 - 2) * 60) / 20).roundToInt() * 20f
+        sel = id; wire = -1
+        change(c.copy(parts = c.parts + Part(id, t, x, y, 0, listOf(9.0, 330.0, 0.0, 0.001, 0.0, 0.0, 0.1)[t])))
+    }
+    private fun value(q: Part) = when (q.t) { 0 -> "${q.v} V"; 1 -> fmt(q.v, "Ω"); 2 -> resources.getStringArray(R.array.led_colors)[q.v.toInt()]; 3 -> fmt(q.v, "F"); 4 -> str(if (q.v > .5) R.string.state_closed else R.string.state_open); 5 -> str(R.string.diode_model); else -> fmt(q.v, "H") }
+    private fun report() {
+        val i = c.parts.indexOfFirst { it.id == sel }
+        val k = if (wire >= 0 && wire < c.wires.size) c.parts.size + wire else i
+        onStatus(when {
+            res.second != 0 -> context.getString(R.string.solver_error, res.second)
+            k < 0 -> ""
+            else -> (if (wire >= 0) str(R.string.wire_title) else "${resources.getStringArray(R.array.part_names)[c.parts[i].t]} · ${value(c.parts[i])}") +
+                "\n${fmt(res.first[3 * k], "V")}    ${fmt(res.first[3 * k + 1], "A")}    ${fmt(res.first[3 * k + 2], "W")}"
+        })
+    }
+
+    private fun line(g: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, color: Int, w: Float = 2.5f) {
+        p.color = color; p.strokeWidth = w; p.strokeCap = Paint.Cap.ROUND; p.style = Paint.Style.STROKE
+        g.drawLine(x1, y1, x2, y2, p); p.style = Paint.Style.FILL
+    }
+    private fun flow(g: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, i: Double) {
+        val len = hypot(x2 - x1, y2 - y1)
+        if (abs(i) < 1e-6 || len < 1) return
+        var k = ((System.nanoTime() / 1e9 * 12 * log10(abs(i) / 1e-6)) % 16).toFloat()
+        if (i < 0) k = 16 - k
+        p.color = col(R.color.accent)
+        while (k < len) { g.drawCircle(x1 + (x2 - x1) * k / len, y1 + (y2 - y1) * k / len, 2.2f, p); k += 16 }
+        postInvalidateOnAnimation()
+    }
+
+    override fun onDraw(g: Canvas) {
+        val now = System.nanoTime()
+        if (c.parts.any { it.t == 3 || it.t == 6 }) {
+            val h = ((now - last) / 1e9).coerceIn(1e-4, .05) / 20
+            res = solve(c, caps, h, fresh, 20, true); fresh = false
+            if (now - shown > 200_000_000) { shown = now; post { report() } }
+            postInvalidateOnAnimation()
+        }
+        last = now
+        val fg = col(R.color.fg)
+        g.drawColor(col(R.color.bg))
+        g.translate(ox, oy); g.scale(zoom, zoom)
+        p.color = col(R.color.dot)
+        val gx = floor(-ox / zoom / 20) * 20; val gy = floor(-oy / zoom / 20) * 20
+        for (i in 0..(width / zoom / 20).toInt() + 1) for (j in 0..(height / zoom / 20).toInt() + 1) g.drawCircle(gx + i * 20, gy + j * 20, 1f, p)
+        c.wires.forEachIndexed { j, w ->
+            val a = c.pos(w.first); val b = c.pos(w.second)
+            line(g, a.x, a.y, b.x, b.y, if (j == wire) col(R.color.accent) else col(R.color.wire), 4f)
+            flow(g, a.x, a.y, b.x, b.y, res.first[3 * (c.parts.size + j) + 1])
+        }
+        c.parts.forEachIndexed { n, q ->
+            val v = res.first[3 * n]; val i = res.first[3 * n + 1]; val w = res.first[3 * n + 2]
+            g.save(); g.translate(q.x, q.y); g.save(); g.rotate(q.r * 90f)
+            p.color = col(R.color.surface); g.drawRoundRect(-29f, -23f, 29f, 23f, 16f, 16f, p)
+            if (q.id == sel) { p.color = col(R.color.accent); p.style = Paint.Style.STROKE; p.strokeWidth = 2f; g.drawRoundRect(-29f, -23f, 29f, 23f, 16f, 16f, p); p.style = Paint.Style.FILL }
+            if (q.t == 2 && i > 1e-5) { p.color = tints[q.v.toInt()]; p.alpha = (50 + 200 * min(1.0, i / .02)).toInt(); g.drawCircle(0f, 0f, 21f, p) }
+            val gap = when (q.t) { 0, 3 -> 5f; 2, 5 -> 12f; 6 -> 20f; else -> 15f }
+            line(g, -40f, 0f, -gap, 0f, fg); line(g, gap, 0f, 40f, 0f, fg)
+            when (q.t) {
+                0 -> { line(g, -5f, -15f, -5f, 15f, fg); line(g, 5f, -7f, 5f, 7f, fg, 5f) }
+                1 -> { p.color = col(R.color.resistor_body); g.drawRoundRect(-17f, -8f, 17f, 8f, 8f, 8f, p); for (k in -1..1) line(g, k * 7f, -5f, k * 7f, 5f, col(R.color.resistor_band), 3f) }
+                2 -> { p.color = tints[q.v.toInt()]; g.drawCircle(0f, 0f, 12f, p); line(g, 13f, -9f, 13f, 9f, fg) }
+                3 -> { line(g, -5f, -13f, -5f, 13f, fg, 4f); line(g, 5f, -13f, 5f, 13f, fg, 4f) }
+                4 -> { line(g, -15f, 0f, if (q.v > .5) 15f else 11f, if (q.v > .5) 0f else -15f, fg, 4f); p.color = fg; g.drawCircle(-15f, 0f, 4f, p); g.drawCircle(15f, 0f, 4f, p) }
+                5 -> { for (k in 0..10) line(g, -11f + k * 2, -(10f - k), -11f + k * 2, 10f - k, fg, 3f); line(g, 12f, -10f, 12f, 10f, fg, 4f) }
+                else -> { p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = fg; for (k in 0..2) g.drawArc(-20f + 13.4f * k, -7f, -6.6f + 13.4f * k, 7f, 180f, 180f, false, p); p.style = Paint.Style.FILL }
+            }
+            flow(g, -40f, 0f, 40f, 0f, if (q.t == 0) -i else i)
+            g.restore()
+            val warn = when { q.t == 2 && i > .03 -> str(R.string.warn_overcurrent); q.t == 2 && v < -5 -> str(R.string.warn_reverse); q.t == 1 && w > .25 -> str(R.string.warn_power); q.t == 0 && q.v > 0 && i > 1.8 * q.v -> str(R.string.warn_short); else -> null }
+            p.textAlign = Paint.Align.CENTER; p.textSize = 10f
+            p.color = if (warn != null) col(R.color.warning) else col(R.color.muted)
+            g.drawText(warn ?: value(q), 0f, if (q.r % 2 == 0) 36f else 54f, p)
+            g.restore()
+            for (t in 0..1) { val m = term(q, t); p.color = if (pending == q.id * 2 + t) col(R.color.pending) else col(R.color.wire); g.drawCircle(m.x, m.y, 5f, p) }
+        }
+    }
+
+    private val scale = ScaleGestureDetector(x, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: ScaleGestureDetector): Boolean {
+            val n = (zoom * d.scaleFactor).coerceIn(.8f, 10f); val k = n / zoom
+            ox = d.focusX - (d.focusX - ox) * k; oy = d.focusY - (d.focusY - oy) * k; zoom = n; invalidate(); return true
+        }
+    })
+    private var dx = 0f; private var dy = 0f; private var px = 0f; private var py = 0f
+    private var drag: Part? = null; private var moved = false; private var multi = false
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        scale.onTouchEvent(e)
+        val x = (e.x - ox) / zoom; val y = (e.y - oy) / zoom
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { dx = e.x; dy = e.y; px = e.x; py = e.y; moved = false; multi = false; drag = if (mode == "Move") partAt(x, y) else null }
+            MotionEvent.ACTION_POINTER_DOWN -> multi = true
+            MotionEvent.ACTION_MOVE -> if (!multi && (moved || hypot(e.x - dx, e.y - dy) > ViewConfiguration.get(context).scaledTouchSlop)) {
+                val d = drag
+                if (d != null) {
+                    if (!moved) { undo.addLast(c); redo.clear() }
+                    val nx = ((d.x + (e.x - dx) / zoom) / 20).roundToInt() * 20f; val ny = ((d.y + (e.y - dy) / zoom) / 20).roundToInt() * 20f
+                    load(c.copy(parts = c.parts.map { if (it.id == d.id) d.copy(x = nx, y = ny) else it })); sel = d.id
+                } else { ox += e.x - px; oy += e.y - py }
+                moved = true; px = e.x; py = e.y; invalidate()
+            }
+            MotionEvent.ACTION_UP -> if (!moved && !multi) tap(x, y)
+        }
+        return true
+    }
+    private fun partAt(x: Float, y: Float) = c.parts.lastOrNull { hypot(it.x - x, it.y - y) < 28 }
+    private fun tap(x: Float, y: Float) {
+        if (mode == "Wire") {
+            val k = c.parts.flatMap { listOf(it.id * 2, it.id * 2 + 1) }.firstOrNull { val m = c.pos(it); hypot(m.x - x, m.y - y) < 20 } ?: return
+            val from = pending
+            if (from == null) pending = k else {
+                pending = null
+                if (from != k && c.wires.size < 80 && (from to k) !in c.wires && (k to from) !in c.wires) change(c.copy(wires = c.wires + (from to k)))
+            }
+            invalidate(); return
+        }
+        val q = partAt(x, y)
+        sel = q?.id
+        wire = if (q != null) -1 else c.wires.indexOfFirst { val a = c.pos(it.first); val b = c.pos(it.second); hypot(a.x - x, a.y - y) + hypot(b.x - x, b.y - y) - hypot(a.x - b.x, a.y - b.y) < 3 }
+        if (q != null) when {
+            mode == "Erase" -> change(Circuit(c.parts - q, c.wires.filter { it.first / 2 != q.id && it.second / 2 != q.id }))
+            mode == "Rotate" -> change(c.copy(parts = c.parts.map { if (it.id == q.id) q.copy(r = (q.r + 1) % 4) else it }))
+            q.t == 4 -> setValue(q.id, 1 - q.v)
+            mode == "Edit" && q.t != 5 -> onEdit(q)
+        } else if (wire >= 0 && mode == "Erase") { val j = wire; wire = -1; change(c.copy(wires = c.wires.filterIndexed { i, _ -> i != j })) }
+        report(); invalidate()
+    }
+}

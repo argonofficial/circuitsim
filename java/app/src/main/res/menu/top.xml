@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/undo" android:title="@string/undo_symbol" app:showAsAction="always"/>
+    <item android:id="@+id/redo" android:title="@string/redo_symbol" app:showAsAction="always"/>
+    <item android:id="@+id/importFile" android:title="@string/import_json" app:showAsAction="never"/>
+    <item android:id="@+id/exportFile" android:title="@string/export_json" app:showAsAction="never"/>
+    <item android:id="@+id/discharge" android:title="@string/discharge" app:showAsAction="never"/>
+    <item android:id="@+id/theme" android:title="@string/toggle_theme" app:showAsAction="never"/>
+    <item android:id="@+id/clear" android:title="@string/clear_board" app:showAsAction="never"/>
+</menu>

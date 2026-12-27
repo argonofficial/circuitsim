@@ -1,0 +1,64 @@
+<?xml version="1.0" ?>
+<resources>
+    <string name="app_name">CircuitSim</string>
+    <string name="tool_move">Move</string>
+    <string name="tool_wire">Wire</string>
+    <string name="tool_edit">Edit</string>
+    <string name="tool_rotate">Rotate</string>
+    <string name="tool_erase">Erase</string>
+    <string name="part_battery">Battery</string>
+    <string name="part_resistor">Resistor</string>
+    <string name="part_led">LED</string>
+    <string name="part_capacitor">Capacitor</string>
+    <string name="part_switch">Switch</string>
+    <string name="part_diode">Diode</string>
+    <string name="part_inductor">Inductor</string>
+    <string name="led_red">Red</string>
+    <string name="led_green">Green</string>
+    <string name="led_blue">Blue</string>
+    <string name="led_yellow">Yellow</string>
+    <string name="led_white">White</string>
+    <string name="led_orange">Orange</string>
+    <string name="import_json">Import JSON</string>
+    <string name="export_json">Export JSON</string>
+    <string name="discharge">Discharge</string>
+    <string name="toggle_theme">Toggle theme</string>
+    <string name="clear_board">Clear board</string>
+    <string name="exported">Exported</string>
+    <string name="export_failed">Export failed</string>
+    <string name="invalid_file">Not a valid circuit file</string>
+    <string name="led_color">LED color</string>
+    <string name="apply">Apply</string>
+    <string name="title_volts">Volts</string>
+    <string name="title_ohms">Ohms</string>
+    <string name="title_microfarads">Microfarads</string>
+    <string name="title_henries">Henries</string>
+    <string name="state_closed">closed</string>
+    <string name="state_open">open</string>
+    <string name="warn_overcurrent">overcurrent</string>
+    <string name="warn_reverse">reverse limit</string>
+    <string name="warn_power">over 0.25 W</string>
+    <string name="warn_short">short circuit</string>
+    <string name="solver_error">Solver error %1$d</string>
+    <string name="wire_title">Wire · 1 mΩ</string>
+    <string name="undo_symbol" translatable="false">↶</string>
+    <string name="redo_symbol" translatable="false">↷</string>
+    <string name="diode_model" translatable="false">1N4148</string>
+    <string-array name="part_names">
+        <item>@string/part_battery</item>
+        <item>@string/part_resistor</item>
+        <item>@string/part_led</item>
+        <item>@string/part_capacitor</item>
+        <item>@string/part_switch</item>
+        <item>@string/part_diode</item>
+        <item>@string/part_inductor</item>
+    </string-array>
+    <string-array name="led_colors">
+        <item>@string/led_red</item>
+        <item>@string/led_green</item>
+        <item>@string/led_blue</item>
+        <item>@string/led_yellow</item>
+        <item>@string/led_white</item>
+        <item>@string/led_orange</item>
+    </string-array>
+</resources>

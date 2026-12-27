@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<resources>
+    <color name="bg">#0E1122</color>
+    <color name="surface">#1A1F38</color>
+    <color name="fg">#ECEEFA</color>
+    <color name="muted">#9AA2C4</color>
+    <color name="accent">#8E9BFF</color>
+    <color name="wire">#2DD4BF</color>
+    <color name="dot">#2C3356</color>
+</resources>

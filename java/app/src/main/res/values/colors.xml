@@ -1,0 +1,28 @@
+<?xml version="1.0" ?>
+<resources>
+    <color name="bg">#F3F5FB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="fg">#1B2140</color>
+    <color name="muted">#6B7394</color>
+    <color name="accent">#4F5BD5</color>
+    <color name="wire">#14B8A6</color>
+    <color name="dot">#C9CFE3</color>
+    <color name="led_tint_red">#FF4D4D</color>
+    <color name="led_tint_green">#34D399</color>
+    <color name="led_tint_blue">#4F8CFF</color>
+    <color name="led_tint_yellow">#FACC15</color>
+    <color name="led_tint_white">#FFF7E0</color>
+    <color name="led_tint_orange">#FB923C</color>
+    <color name="resistor_body">#E8C99B</color>
+    <color name="resistor_band">#7B4A12</color>
+    <color name="warning">#EF4444</color>
+    <color name="pending">#F59E0B</color>
+    <integer-array name="led_tints">
+        <item>@color/led_tint_red</item>
+        <item>@color/led_tint_green</item>
+        <item>@color/led_tint_blue</item>
+        <item>@color/led_tint_yellow</item>
+        <item>@color/led_tint_white</item>
+        <item>@color/led_tint_orange</item>
+    </integer-array>
+</resources>

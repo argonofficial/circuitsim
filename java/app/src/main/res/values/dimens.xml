@@ -1,0 +1,13 @@
+<?xml version="1.0" ?>
+<resources>
+    <dimen name="space_s">8dp</dimen>
+    <dimen name="space_m">12dp</dimen>
+    <dimen name="space_l">16dp</dimen>
+    <dimen name="space_xl">24dp</dimen>
+    <dimen name="panel_margin">10dp</dimen>
+    <dimen name="radius_input">16dp</dimen>
+    <dimen name="radius_pill">20dp</dimen>
+    <dimen name="radius_panel">28dp</dimen>
+    <dimen name="text_status">15sp</dimen>
+    <dimen name="line_extra">4dp</dimen>
+</resources>

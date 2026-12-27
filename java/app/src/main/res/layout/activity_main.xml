@@ -1,0 +1,34 @@
+<?xml version="1.0" ?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg">
+    <com.google.android.material.appbar.MaterialToolbar android:id="@+id/bar" android:layout_width="match_parent" android:layout_height="?attr/actionBarSize" app:title="@string/app_name" app:menu="@menu/top"/>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <s.BoardView android:id="@+id/board" android:layout_width="match_parent" android:layout_height="match_parent"/>
+        <com.google.android.material.card.MaterialCardView android:id="@+id/statusCard" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_margin="@dimen/space_m" android:visibility="gone" style="@style/Widget.Sim.Card.Status">
+            <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="@dimen/space_l" android:lineSpacingExtra="@dimen/line_extra" android:textAppearance="@style/TextAppearance.Sim.Status"/>
+        </com.google.android.material.card.MaterialCardView>
+    </FrameLayout>
+    <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_margin="@dimen/panel_margin" style="@style/Widget.Sim.Card.Panel">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="@dimen/space_m">
+            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
+                <com.google.android.material.chip.ChipGroup android:id="@+id/tools" android:layout_width="wrap_content" android:layout_height="wrap_content" app:singleLine="true" app:singleSelection="true" app:selectionRequired="true">
+                    <com.google.android.material.chip.Chip android:id="@+id/tMove" style="@style/Widget.Sim.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tool_move" android:checked="true"/>
+                    <com.google.android.material.chip.Chip android:id="@+id/tWire" style="@style/Widget.Sim.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tool_wire" android:checked="false"/>
+                    <com.google.android.material.chip.Chip android:id="@+id/tEdit" style="@style/Widget.Sim.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tool_edit" android:checked="false"/>
+                    <com.google.android.material.chip.Chip android:id="@+id/tRotate" style="@style/Widget.Sim.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tool_rotate" android:checked="false"/>
+                    <com.google.android.material.chip.Chip android:id="@+id/tErase" style="@style/Widget.Sim.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tool_erase" android:checked="false"/>
+                </com.google.android.material.chip.ChipGroup>
+            </HorizontalScrollView>
+            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
+                <LinearLayout android:id="@+id/parts" android:layout_width="wrap_content" android:layout_height="wrap_content">
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_battery"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_resistor"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_led"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_capacitor"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_switch"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_diode"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_inductor"/>
+                </LinearLayout>
+            </HorizontalScrollView>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+</LinearLayout>
