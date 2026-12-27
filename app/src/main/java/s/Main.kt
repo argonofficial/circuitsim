@@ -135,6 +135,9 @@ fun App(start: Circuit, save: (String) -> Unit, theme: () -> Unit) {
             first = false
         }
     }
+    val clip = LocalClipboardManager.current
+    LaunchedEffect(c) { save(c.toString()) }
+    LaunchedEffect(Unit) { while (true) withFrameMillis { time = it } }
     fun record() { undo = (undo + c).takeLast(100); redo = listOf() }
     fun change(n: Circuit) { if (n != c) { record(); c = n; info = "" } }
     fun update(p: Part) { c = c.copy(parts = c.parts.map { if (it.id == p.id) p else it }) }
