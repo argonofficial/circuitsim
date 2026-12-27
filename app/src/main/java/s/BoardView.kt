@@ -29,16 +29,16 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
     fun redo() { redo.removeLastOrNull()?.let { undo.addLast(c); load(it) } }
     fun discharge() { caps.clear(); load(c) }
     fun setValue(id: Int, v: Double) = change(c.copy(parts = c.parts.map { if (it.id == id) it.copy(v = v) else it }))
-    fun add(t: Int) {
+    fun add(t: Int, v: Double) {
         if (c.parts.size >= 40) return
         val id = (c.parts.maxOfOrNull { it.id } ?: 0) + 1
         caps.remove(id)
         val x = ((width / 2 - ox) / zoom / 20).roundToInt() * 20f
         val y = (((height / 2 - oy) / zoom + (c.parts.size % 5 - 2) * 60) / 20).roundToInt() * 20f
         sel = id; wire = -1
-        change(c.copy(parts = c.parts + Part(id, t, x, y, 0, listOf(9.0, 330.0, 0.0, 0.001, 0.0, 0.0, 0.1)[t])))
+        change(c.copy(parts = c.parts + Part(id, t, x, y, 0, v)))
     }
-    private fun value(q: Part) = when (q.t) { 0 -> "${q.v} V"; 1 -> fmt(q.v, "Ω"); 2 -> resources.getStringArray(R.array.led_colors)[q.v.toInt()]; 3 -> fmt(q.v, "F"); 4 -> str(if (q.v > .5) R.string.state_closed else R.string.state_open); 5 -> str(R.string.diode_model); else -> fmt(q.v, "H") }
+    private fun value(q: Part) = when (q.t) { 0 -> "${q.v} V"; 1 -> fmt(q.v, "Ω"); 2 -> resources.getStringArray(R.array.led_colors)[q.v.toInt()]; 3 -> fmt(q.v, "F"); 4 -> str(if (q.v.toInt() % 2 == 1) R.string.state_closed else R.string.state_open); 5, 7 -> nameOf(q.t, q.v); else -> fmt(q.v, "H") }
     private fun report() {
         val i = c.parts.indexOfFirst { it.id == sel }
         val k = if (wire >= 0 && wire < c.wires.size) c.parts.size + wire else i
@@ -91,24 +91,27 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
             if (q.id == sel) { p.color = col(R.color.accent); p.style = Paint.Style.STROKE; p.strokeWidth = 2f; g.drawRoundRect(-29f, -23f, 29f, 23f, 16f, 16f, p); p.style = Paint.Style.FILL }
             if (q.t == 2 && i > 1e-5) { p.color = tints[q.v.toInt()]; p.alpha = (50 + 200 * min(1.0, i / .02)).toInt(); g.drawCircle(0f, 0f, 21f, p) }
             val gap = when (q.t) { 0, 3 -> 5f; 2, 5 -> 12f; 6 -> 20f; else -> 15f }
-            line(g, -40f, 0f, -gap, 0f, fg); line(g, gap, 0f, 40f, 0f, fg)
+            if (q.t != 7) { line(g, -40f, 0f, -gap, 0f, fg); line(g, gap, 0f, 40f, 0f, fg) }
             when (q.t) {
                 0 -> { line(g, -5f, -15f, -5f, 15f, fg); line(g, 5f, -7f, 5f, 7f, fg, 5f) }
                 1 -> { p.color = col(R.color.resistor_body); g.drawRoundRect(-17f, -8f, 17f, 8f, 8f, 8f, p); for (k in -1..1) line(g, k * 7f, -5f, k * 7f, 5f, col(R.color.resistor_band), 3f) }
                 2 -> { p.color = tints[q.v.toInt()]; g.drawCircle(0f, 0f, 12f, p); line(g, 13f, -9f, 13f, 9f, fg) }
                 3 -> { line(g, -5f, -13f, -5f, 13f, fg, 4f); line(g, 5f, -13f, 5f, 13f, fg, 4f) }
-                4 -> { line(g, -15f, 0f, if (q.v > .5) 15f else 11f, if (q.v > .5) 0f else -15f, fg, 4f); p.color = fg; g.drawCircle(-15f, 0f, 4f, p); g.drawCircle(15f, 0f, 4f, p) }
+                4 -> { line(g, -15f, 0f, if (q.v.toInt() % 2 == 1) 15f else 11f, if (q.v.toInt() % 2 == 1) 0f else -15f, fg, 4f); p.color = fg; g.drawCircle(-15f, 0f, 4f, p); g.drawCircle(15f, 0f, 4f, p) }
                 5 -> { for (k in 0..10) line(g, -11f + k * 2, -(10f - k), -11f + k * 2, 10f - k, fg, 3f); line(g, 12f, -10f, 12f, 10f, fg, 4f) }
+                7 -> { line(g, -40f, 0f, -8f, 0f, fg); line(g, -8f, -14f, -8f, 14f, fg, 4f)
+                    for (s in listOf(-1f, 1f)) { line(g, -8f, s * 6f, 20f, s * 24f, fg); line(g, 20f, s * 24f, 20f, s * 40f, fg) }
+                    if (q.v > 0) { line(g, 12f, 19f, 3f, 19f, fg); line(g, 12f, 19f, 9f, 11f, fg) } else { line(g, -4f, 9f, 6f, 9f, fg); line(g, -4f, 9f, 0f, 17f, fg) } }
                 else -> { p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = fg; for (k in 0..2) g.drawArc(-20f + 13.4f * k, -7f, -6.6f + 13.4f * k, 7f, 180f, 180f, false, p); p.style = Paint.Style.FILL }
             }
-            flow(g, -40f, 0f, 40f, 0f, if (q.t == 0) -i else i)
+            if (q.t != 7) flow(g, -40f, 0f, 40f, 0f, if (q.t == 0) -i else i)
             g.restore()
             val warn = when { q.t == 2 && i > .03 -> str(R.string.warn_overcurrent); q.t == 2 && v < -5 -> str(R.string.warn_reverse); q.t == 1 && w > .25 -> str(R.string.warn_power); q.t == 0 && q.v > 0 && i > 1.8 * q.v -> str(R.string.warn_short); else -> null }
             p.textAlign = Paint.Align.CENTER; p.textSize = 10f
             p.color = if (warn != null) col(R.color.warning) else col(R.color.muted)
             g.drawText(warn ?: value(q), 0f, if (q.r % 2 == 0) 36f else 54f, p)
             g.restore()
-            for (t in 0..1) { val m = term(q, t); p.color = if (pending == q.id * 2 + t) col(R.color.pending) else col(R.color.wire); g.drawCircle(m.x, m.y, 5f, p) }
+            for (t in 0..(if (q.t == 7) 2 else 1)) { val m = term(q, t); p.color = if (pending == q.id * 3 + t) col(R.color.pending) else col(R.color.wire); g.drawCircle(m.x, m.y, 5f, p) }
         }
     }
 
@@ -139,10 +142,16 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
         }
         return true
     }
+    private fun flip(q: Part) {
+        val on = (q.v.toInt() xor 1).toDouble()
+        setValue(q.id, on)
+        // momentary push buttons spring back
+        if (q.v.toInt() / 2 in 1..3) postDelayed({ load(c.copy(parts = c.parts.map { if (it.id == q.id && it.v == on) it.copy(v = q.v) else it })) }, 1200)
+    }
     private fun partAt(x: Float, y: Float) = c.parts.lastOrNull { hypot(it.x - x, it.y - y) < 28 }
     private fun tap(x: Float, y: Float) {
         if (mode == "Wire") {
-            val k = c.parts.flatMap { listOf(it.id * 2, it.id * 2 + 1) }.firstOrNull { val m = c.pos(it); hypot(m.x - x, m.y - y) < 20 } ?: return
+            val k = c.parts.flatMap { List(if (it.t == 7) 3 else 2) { t -> it.id * 3 + t } }.firstOrNull { val m = c.pos(it); hypot(m.x - x, m.y - y) < 20 } ?: return
             val from = pending
             if (from == null) pending = k else {
                 pending = null
@@ -154,10 +163,10 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
         sel = q?.id
         wire = if (q != null) -1 else c.wires.indexOfFirst { val a = c.pos(it.first); val b = c.pos(it.second); hypot(a.x - x, a.y - y) + hypot(b.x - x, b.y - y) - hypot(a.x - b.x, a.y - b.y) < 3 }
         if (q != null) when {
-            mode == "Erase" -> change(Circuit(c.parts - q, c.wires.filter { it.first / 2 != q.id && it.second / 2 != q.id }))
+            mode == "Erase" -> change(Circuit(c.parts - q, c.wires.filter { it.first / 3 != q.id && it.second / 3 != q.id }))
             mode == "Rotate" -> change(c.copy(parts = c.parts.map { if (it.id == q.id) q.copy(r = (q.r + 1) % 4) else it }))
-            q.t == 4 -> setValue(q.id, 1 - q.v)
-            mode == "Edit" && q.t != 5 -> onEdit(q)
+            q.t == 4 -> flip(q)
+            mode == "Edit" -> onEdit(q)
         } else if (wire >= 0 && mode == "Erase") { val j = wire; wire = -1; change(c.copy(wires = c.wires.filterIndexed { i, _ -> i != j })) }
         report(); invalidate()
     }

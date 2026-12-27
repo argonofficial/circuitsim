@@ -17,6 +17,16 @@
     <color name="resistor_band">#7B4A12</color>
     <color name="warning">#EF4444</color>
     <color name="pending">#F59E0B</color>
+    <color name="led_tint_ir">#7A1F1F</color>
+    <color name="led_tint_uv">#8B5CF6</color>
+    <color name="led_tint_pink">#F472B6</color>
+    <color name="led_tint_amber">#FFB000</color>
+    <color name="led_x0">#B91C1C</color>
+    <color name="led_x1">#22D3EE</color>
+    <color name="led_x2">#A3E635</color>
+    <color name="led_x3">#FFE4B5</color>
+    <color name="led_x4">#E0F2FE</color>
+    <color name="led_x5">#2563EB</color>
     <integer-array name="led_tints">
         <item>@color/led_tint_red</item>
         <item>@color/led_tint_green</item>
@@ -24,5 +34,5 @@
         <item>@color/led_tint_yellow</item>
         <item>@color/led_tint_white</item>
         <item>@color/led_tint_orange</item>
-    </integer-array>
+    <item>@color/led_tint_ir</item><item>@color/led_tint_uv</item><item>@color/led_tint_pink</item><item>@color/led_tint_amber</item><item>@color/led_x0</item><item>@color/led_x1</item><item>@color/led_x2</item><item>@color/led_x3</item><item>@color/led_x4</item><item>@color/led_x5</item></integer-array>
 </resources>

@@ -27,6 +27,7 @@
                     <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_switch"/>
                     <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_diode"/>
                     <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_inductor"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_transistor"/>
                 </LinearLayout>
             </HorizontalScrollView>
         </LinearLayout>

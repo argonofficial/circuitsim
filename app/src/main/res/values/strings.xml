@@ -51,7 +51,7 @@
         <item>@string/part_capacitor</item>
         <item>@string/part_switch</item>
         <item>@string/part_diode</item>
-        <item>@string/part_inductor</item>
+        <item>@string/part_inductor</item><item>@string/part_transistor</item>
     </string-array>
     <string-array name="led_colors">
         <item>@string/led_red</item>
@@ -59,6 +59,11 @@
         <item>@string/led_blue</item>
         <item>@string/led_yellow</item>
         <item>@string/led_white</item>
-        <item>@string/led_orange</item>
+        <item>@string/led_orange</item><item>Infrared</item><item>Ultraviolet</item><item>Pink</item><item>Amber</item><item>Deep red</item><item>Cyan</item><item>Lime</item><item>Warm white</item><item>Cool white</item><item>Royal blue</item>
     </string-array>
+    <string name="part_transistor">Transistor</string>
+    <string name="shop">Shop</string>
+    <string name="owned">Owned</string>
+    <string name="price">%1$d coins</string>
+    <string name="coins">%1$d coins</string>
 </resources>
