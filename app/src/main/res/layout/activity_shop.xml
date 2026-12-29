@@ -1,7 +1,0 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg">
-    <TextView android:id="@+id/coins" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="@dimen/space_l" android:textSize="24sp" android:textColor="@color/accent"/>
-    <Spinner android:id="@+id/category" android:layout_width="match_parent" android:layout_height="48dp" android:entries="@array/part_names"/>
-    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent">
-        <LinearLayout android:id="@+id/list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="@dimen/space_m"/>
-    </ScrollView>
-</LinearLayout>

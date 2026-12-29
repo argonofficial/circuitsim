@@ -62,8 +62,4 @@
         <item>@string/led_orange</item><item>Infrared</item><item>Ultraviolet</item><item>Pink</item><item>Amber</item><item>Deep red</item><item>Cyan</item><item>Lime</item><item>Warm white</item><item>Cool white</item><item>Royal blue</item>
     </string-array>
     <string name="part_transistor">Transistor</string>
-    <string name="shop">Shop</string>
-    <string name="owned">Owned</string>
-    <string name="price">%1$d coins</string>
-    <string name="coins">%1$d coins</string>
 </resources>

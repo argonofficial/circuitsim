@@ -6,6 +6,12 @@ static void g(int a,int b,double G){A[a][a]+=G;A[b][b]+=G;A[a][b]-=G;A[b][a]-=G;
 // types: 0 battery(V,col4=Rint) 1 res 2 LED 3 cap 4 switch 5 1N4148 6 inductor. reactive: i=G*v+J
 static double pj(double v,double o,double u,double c,bool&l){
  if(v>c&&ab(v-o)>2*u){double z=1+(v-o)/u;l=true;return o>0?(z>0?o+u*log(z):c):u*log(v/u);}return v;}
+// diode models 16 Zener, 17 bidirectional TVS, 18 constant-current: current i and slope y at junction voltage v
+static void special(int d,double v,double&i,double&y){const double n=0.05,Ib=5e-3;
+ if(d==16){double f=1e-14*exp(v/0.04),r=Ib*exp(-(v+5.1)/n);i=f-1e-14-r;y=f/0.04+r/n;}
+ else if(d==17){double f=Ib*exp((v-6.8)/n),r=Ib*exp(-(v+6.8)/n);i=f-r;y=(f+r)/n;}
+ else if(v>0){i=0.0104*v/(v+0.2);y=0.0104*0.2/((v+0.2)*(v+0.2));}
+ else{double f=1e-9*exp(-v/0.05);i=1e-9-f+0.06*v*1e-6;y=f/0.05+6e-8;}}
 // type 7 BJT: a=collector b=base col4=emitter value=beta (negative: PNP). Ebers-Moll
 static void bjt(const double*q,int k,int N){const double T=0.025852,Is=1e-14,br=2;
  int c=q[1],b=q[2],e=q[4];double s=q[3]<0?-1:1,bf=ab(q[3]),x=exp(vd[k]/T),y=exp(vw[k]/T),f=Is*(x-1),r=Is*(y-1),gf=Is*x/T,gr=Is*y/T;
@@ -15,7 +21,7 @@ static void bjt(const double*q,int k,int N){const double T=0.025852,Is=1e-14,br=
 static int solve(int n,int m,const double*c,const double*G,const double*J,double*out){
  double V[256]={0},X[256],is[200],nv[200],rs[200],vc[200];
  const double VT=0.025852,VF[16]={2.0,2.2,3.1,2.1,3.2,2.05,1.3,3.4,3.0,2.02,1.9,3.0,2.4,3.05,3.15,3.12};
- const double DM[16][3]={{2.52e-9,1.752,.568},{14.1e-9,1.984,.034},{7e-9,1.8,.034},{63e-9,1.7,.014},{3e-6,1.1,.04},{2e-5,1.05,.03},{2e-7,1.05,2},{2e-7,1.3,7},{1e-7,1.1,3},{5e-10,1.7,.05},{7e-9,1.8,.035},{50e-9,1.7,.015},{2e-5,1.05,.035},{3e-7,1.1,4},{3e-7,1.4,10},{6e-10,1.7,.04}};
+ const double DM[19][3]={{2.52e-9,1.752,.568},{14.1e-9,1.984,.034},{7e-9,1.8,.034},{63e-9,1.7,.014},{3e-6,1.1,.04},{2e-5,1.05,.03},{2e-7,1.05,2},{2e-7,1.3,7},{1e-7,1.1,3},{5e-10,1.7,.05},{7e-9,1.8,.035},{50e-9,1.7,.015},{2e-5,1.05,.035},{3e-7,1.1,4},{3e-7,1.4,10},{6e-10,1.7,.04},{1e-14,1.5,1},{1e-14,2,.5},{1e-9,2,1}};
  int N=n,nj=0,nq=0;for(int k=0;k<m;k++)nq+=c[5*k]==7;
  for(int k=0;k<m;k++){int t=c[5*k];if(t!=2&&t!=5)continue;
   int d=t==5?(int)c[5*k+3]:0;nv[k]=(t==2?2:DM[d][1])*VT;rs[k]=t==2?5:DM[d][2];is[k]=t==2?.02/(exp((VF[(int)c[5*k+3]]-.1)/nv[k])-1):DM[d][0];
@@ -29,7 +35,7 @@ static int solve(int n,int m,const double*c,const double*G,const double*J,double
    else if(t==3||t==6){g(a,b,G[k]);A[a][N]-=J[k];A[b][N]+=J[k];}
    else if(t==4){if((int)q[3]&1)g(a,b,1/(q[4]>0?q[4]:1e-3));}
    else if(t==7)bjt(q,k,N);
-   else{double e=exp(vd[k]/nv[k]),Y=is[k]*e/nv[k],I=is[k]*(e-1)-Y*vd[k];g(a,x,1/rs[k]);g(x,b,Y);A[x][N]-=I;A[b][N]+=I;x++;}}
+   else{double Y,I;if(t==5&&q[3]>=16){special(q[3],vd[k],I,Y);I-=Y*vd[k];}else{double e=exp(vd[k]/nv[k]);Y=is[k]*e/nv[k];I=is[k]*(e-1)-Y*vd[k];}g(a,x,1/rs[k]);g(x,b,Y);A[x][N]-=I;A[b][N]+=I;x++;}}
   for(int j=0;j<=N;j++)A[0][j]=(j==0);
   for(int i=0;i<N;i++){int p=i;for(int r=i+1;r<N;r++)if(ab(A[r][i])>ab(A[p][i]))p=r;
    if(ab(A[p][i])<1e-30)return 1;
@@ -43,7 +49,8 @@ static int solve(int n,int m,const double*c,const double*G,const double*J,double
     vd[k]=pj(u,vd[k],T,cr,lim);vw[k]=pj(w,vw[k],T,cr,lim);continue;}
    if(t!=2&&t!=5)continue;
    double v=V[x++]-V[(int)c[5*k+2]],o=vd[k],u=nv[k];if(ab(v-o)>d)d=ab(v-o);
-   if(v>vc[k]&&ab(v-o)>2*u){double z=1+(v-o)/u;v=o>0?(z>0?o+u*log(z):vc[k]):u*log(v/u);lim=true;}vd[k]=v;}
+   if((int)c[5*k]==5&&c[5*k+3]>=16){if(ab(v-o)>.1){v=o+(v>o?.1:-.1);lim=true;}}
+   else if(v>vc[k]&&ab(v-o)>2*u){double z=1+(v-o)/u;v=o>0?(z>0?o+u*log(z):vc[k]):u*log(v/u);lim=true;}vd[k]=v;}
   if((!nj&&!nq)||(!lim&&d<1e-9&&it>0)){
    for(int k=0,x=n;k<m;k++){const double*q=c+5*k;int t=q[0],a=q[1];double v=V[a]-V[(int)q[2]],i;
     if(t==0)i=(q[3]-v)/q[4];else if(t==1)i=v/q[3];else if(t==3||t==6)i=G[k]*v+J[k];else if(t==4)i=((int)q[3]&1)?v/(q[4]>0?q[4]:1e-3):0;else i=(V[a]-V[x++])/rs[k];

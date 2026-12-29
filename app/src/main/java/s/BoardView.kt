@@ -28,7 +28,12 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
     fun undo() { undo.removeLastOrNull()?.let { redo.addLast(c); load(it) } }
     fun redo() { redo.removeLastOrNull()?.let { undo.addLast(c); load(it) } }
     fun discharge() { caps.clear(); load(c) }
-    fun setValue(id: Int, v: Double) = change(c.copy(parts = c.parts.map { if (it.id == id) it.copy(v = v) else it }))
+    fun setValue(id: Int, v: Double) {
+        val parts = c.parts.map { if (it.id == id) it.copy(v = v) else it }
+        // drop wires on a pin that the new variety doesn't have
+        fun exists(k: Int) = k / 3 != id || k % 3 < pins(parts.first { it.id == id })
+        change(c.copy(parts = parts, wires = c.wires.filter { exists(it.first) && exists(it.second) }))
+    }
     fun add(t: Int, v: Double) {
         if (c.parts.size >= 40) return
         val id = (c.parts.maxOfOrNull { it.id } ?: 0) + 1
@@ -38,7 +43,7 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
         sel = id; wire = -1
         change(c.copy(parts = c.parts + Part(id, t, x, y, 0, v)))
     }
-    private fun value(q: Part) = when (q.t) { 0 -> "${q.v} V"; 1 -> fmt(q.v, "Ω"); 2 -> resources.getStringArray(R.array.led_colors)[q.v.toInt()]; 3 -> fmt(q.v, "F"); 4 -> str(if (q.v.toInt() % 2 == 1) R.string.state_closed else R.string.state_open); 5, 7 -> nameOf(q.t, q.v); else -> fmt(q.v, "H") }
+    private fun value(q: Part) = when (q.t) { 0 -> "${q.v} V"; 1 -> fmt(q.v, "Ω"); 2 -> resources.getStringArray(R.array.led_colors)[q.v.toInt()]; 3 -> fmt(q.v, "F"); 4 -> if (changeover(q)) "position ${q.v.toInt() % 2 + 1}" else str(if (q.v.toInt() % 2 == 1) R.string.state_closed else R.string.state_open); 5, 7 -> nameOf(q.t, q.v); else -> fmt(q.v, "H") }
     private fun report() {
         val i = c.parts.indexOfFirst { it.id == sel }
         val k = if (wire >= 0 && wire < c.wires.size) c.parts.size + wire else i
@@ -91,14 +96,24 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
             if (q.id == sel) { p.color = col(R.color.accent); p.style = Paint.Style.STROKE; p.strokeWidth = 2f; g.drawRoundRect(-29f, -23f, 29f, 23f, 16f, 16f, p); p.style = Paint.Style.FILL }
             if (q.t == 2 && i > 1e-5) { p.color = tints[q.v.toInt()]; p.alpha = (50 + 200 * min(1.0, i / .02)).toInt(); g.drawCircle(0f, 0f, 21f, p) }
             val gap = when (q.t) { 0, 3 -> 5f; 2, 5 -> 12f; 6 -> 20f; else -> 15f }
-            if (q.t != 7) { line(g, -40f, 0f, -gap, 0f, fg); line(g, gap, 0f, 40f, 0f, fg) }
+            if (q.t != 7 && !changeover(q)) { line(g, -40f, 0f, -gap, 0f, fg); line(g, gap, 0f, 40f, 0f, fg) }
             when (q.t) {
                 0 -> { line(g, -5f, -15f, -5f, 15f, fg); line(g, 5f, -7f, 5f, 7f, fg, 5f) }
                 1 -> { p.color = col(R.color.resistor_body); g.drawRoundRect(-17f, -8f, 17f, 8f, 8f, 8f, p); for (k in -1..1) line(g, k * 7f, -5f, k * 7f, 5f, col(R.color.resistor_band), 3f) }
                 2 -> { p.color = tints[q.v.toInt()]; g.drawCircle(0f, 0f, 12f, p); line(g, 13f, -9f, 13f, 9f, fg) }
                 3 -> { line(g, -5f, -13f, -5f, 13f, fg, 4f); line(g, 5f, -13f, 5f, 13f, fg, 4f) }
-                4 -> { line(g, -15f, 0f, if (q.v.toInt() % 2 == 1) 15f else 11f, if (q.v.toInt() % 2 == 1) 0f else -15f, fg, 4f); p.color = fg; g.drawCircle(-15f, 0f, 4f, p); g.drawCircle(15f, 0f, 4f, p) }
-                5 -> { for (k in 0..10) line(g, -11f + k * 2, -(10f - k), -11f + k * 2, 10f - k, fg, 3f); line(g, 12f, -10f, 12f, 10f, fg, 4f) }
+                4 -> if (changeover(q)) {
+                    val up = if (q.v.toInt() % 2 == 1) 20f else -20f
+                    line(g, -40f, 0f, -15f, 0f, fg); line(g, -15f, 0f, 15f, up, fg, 4f)
+                    p.color = fg; g.drawCircle(-15f, 0f, 4f, p)
+                    for (s in listOf(-20f, 20f)) { line(g, 15f, s, 40f, s, fg); p.color = fg; g.drawCircle(15f, s, 4f, p) }
+                } else { line(g, -15f, 0f, if (q.v.toInt() % 2 == 1) 15f else 11f, if (q.v.toInt() % 2 == 1) 0f else -15f, fg, 4f); p.color = fg; g.drawCircle(-15f, 0f, 4f, p); g.drawCircle(15f, 0f, 4f, p) }
+                5 -> { for (k in 0..10) line(g, -11f + k * 2, -(10f - k), -11f + k * 2, 10f - k, fg, 3f); line(g, 12f, -10f, 12f, 10f, fg, 4f)
+                    when (q.v.toInt()) {
+                        16 -> { line(g, 12f, -10f, 17f, -14f, fg); line(g, 12f, 10f, 7f, 14f, fg) }
+                        17 -> { line(g, 12f, -10f, -12f, 10f, fg) ; line(g, -12f, -10f, -12f, 10f, fg, 4f) }
+                        18 -> { p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = fg; g.drawCircle(0f, 0f, 17f, p); p.style = Paint.Style.FILL }
+                    } }
                 7 -> { line(g, -40f, 0f, -8f, 0f, fg); line(g, -8f, -14f, -8f, 14f, fg, 4f)
                     for (s in listOf(-1f, 1f)) { line(g, -8f, s * 6f, 20f, s * 24f, fg); line(g, 20f, s * 24f, 20f, s * 40f, fg) }
                     if (q.v > 0) { line(g, 12f, 19f, 3f, 19f, fg); line(g, 12f, 19f, 9f, 11f, fg) } else { line(g, -4f, 9f, 6f, 9f, fg); line(g, -4f, 9f, 0f, 17f, fg) } }
@@ -111,7 +126,7 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
             p.color = if (warn != null) col(R.color.warning) else col(R.color.muted)
             g.drawText(warn ?: value(q), 0f, if (q.r % 2 == 0) 36f else 54f, p)
             g.restore()
-            for (t in 0..(if (q.t == 7) 2 else 1)) { val m = term(q, t); p.color = if (pending == q.id * 3 + t) col(R.color.pending) else col(R.color.wire); g.drawCircle(m.x, m.y, 5f, p) }
+            for (t in 0 until pins(q)) { val m = term(q, t); p.color = if (pending == q.id * 3 + t) col(R.color.pending) else col(R.color.wire); g.drawCircle(m.x, m.y, 5f, p) }
         }
     }
 
@@ -142,16 +157,26 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
         }
         return true
     }
+    private val timers = mutableMapOf<Int, Runnable>()
+    private fun later(q: Part, from: Double, to: Double, ms: Long) {
+        val r = Runnable { load(c.copy(parts = c.parts.map { if (it.id == q.id && it.v == from) it.copy(v = to) else it })) }
+        timers[q.id] = r; postDelayed(r, ms)
+    }
     private fun flip(q: Part) {
+        val waiting = timers.remove(q.id)
+        waiting?.let { removeCallbacks(it) }
         val on = (q.v.toInt() xor 1).toDouble()
+        // delay-on: a tap starts the countdown, a second tap during it restarts it
+        if (q.v.toInt() == 30) return later(q, 30.0, 31.0, 5000)
         setValue(q.id, on)
+        if (on.toInt() == 29) later(q, 29.0, 28.0, 10000)
         // momentary push buttons spring back
         if (q.v.toInt() / 2 in 1..3) postDelayed({ load(c.copy(parts = c.parts.map { if (it.id == q.id && it.v == on) it.copy(v = q.v) else it })) }, 1200)
     }
     private fun partAt(x: Float, y: Float) = c.parts.lastOrNull { hypot(it.x - x, it.y - y) < 28 }
     private fun tap(x: Float, y: Float) {
         if (mode == "Wire") {
-            val k = c.parts.flatMap { List(if (it.t == 7) 3 else 2) { t -> it.id * 3 + t } }.firstOrNull { val m = c.pos(it); hypot(m.x - x, m.y - y) < 20 } ?: return
+            val k = c.parts.flatMap { List(pins(it)) { t -> it.id * 3 + t } }.firstOrNull { val m = c.pos(it); hypot(m.x - x, m.y - y) < 20 } ?: return
             val from = pending
             if (from == null) pending = k else {
                 pending = null

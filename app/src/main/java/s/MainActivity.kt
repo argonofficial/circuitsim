@@ -12,18 +12,10 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class MainActivity : AppCompatActivity() {
-    private val wallet by lazy { Wallet(this) }
-    private val clock = android.os.Handler(android.os.Looper.getMainLooper())
-    private val tick = object : Runnable {
-        override fun run() { wallet.tick(); showCoins(); clock.postDelayed(this, 1000) }
-    }
-    private fun showCoins() { findViewById<MaterialToolbar>(R.id.bar).subtitle = getString(R.string.coins, wallet.coins) }
-    override fun onResume() { super.onResume(); showCoins(); clock.postDelayed(tick, 1000) }
-    override fun onPause() { clock.removeCallbacks(tick); super.onPause() }
-    private fun pick(t: Int, done: (Double) -> Unit) {
-        val own = catalog.filter { it.t == t && wallet.owns(it) }
-        if (own.size == 1) done(own[0].v)
-        else MaterialAlertDialogBuilder(this).setItems(own.map { it.name }.toTypedArray()) { _, i -> done(own[i].v) }.show()
+    private fun pick(t: Int, done: (Double) -> Unit): Unit {
+        if (t in numeric) return done(listOf(9.0, 330.0, 0.0, 0.001, 0.0, 0.0, 0.1)[t])
+        val own = catalog.filter { it.t == t }
+        MaterialAlertDialogBuilder(this).setItems(own.map { it.name }.toTypedArray()) { _, i -> done(own[i].v) }.show()
     }
     private lateinit var board: BoardView
     private val exporter = registerForActivityResult(CreateDocument("application/json")) { uri: Uri? ->
@@ -59,7 +51,6 @@ class MainActivity : AppCompatActivity() {
         for (i in 0 until parts.childCount) parts.getChildAt(i).setOnClickListener { pick(i) { v -> board.add(i, v) } }
         findViewById<MaterialToolbar>(R.id.bar).setOnMenuItemClickListener {
             when (it.itemId) {
-                R.id.shop -> startActivity(android.content.Intent(this, ShopActivity::class.java))
                 R.id.undo -> board.undo()
                 R.id.redo -> board.redo()
                 R.id.importFile -> importer.launch(arrayOf("*/*"))
@@ -71,5 +62,18 @@ class MainActivity : AppCompatActivity() {
             true
         }
     }
-    private fun edit(p: Part) = pick(p.t) { board.setValue(p.id, it) }
+    private val numeric = listOf(0, 1, 3, 6)
+    private fun edit(p: Part) {
+        if (p.t !in numeric) return pick(p.t) { board.setValue(p.id, it) }
+        val v = layoutInflater.inflate(R.layout.dialog_value, null)
+        val input = v.findViewById<EditText>(R.id.input)
+        val unit = if (p.t == 3) 1e-6 else 1.0
+        input.setText((p.v / unit).toString())
+        val title = listOf(R.string.title_volts, R.string.title_ohms, 0, R.string.title_microfarads, 0, 0, R.string.title_henries)[p.t]
+        MaterialAlertDialogBuilder(this).setTitle(title).setView(v).setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.apply) { _, _ ->
+                val n = input.text.toString().toDoubleOrNull()
+                if (n != null && n.isFinite()) board.setValue(p.id, (n * unit).coerceIn(ranges[p.t]))
+            }.show()
+    }
 }

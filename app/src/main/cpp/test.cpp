@@ -28,4 +28,8 @@ int main(){double o[30];
  {double c[]={0,1,0,9,.5, 1,1,2,9.5,0, 6,2,3,.1,0, 3,3,0,1e-3,0},s[8]={0};tran(4,4,c,s,o,1e-4,500,1);double w=sqrt(7500.);chkT("RLC",o[9],9*(1-exp(-2.5)*(cos(w*.05)+50/w*sin(w*.05))));}
  {double c[]={0,1,0,5,.5, 1,1,2,999.5,0, 5,2,0,0,0};sim(3,3,c,o);double nv=1.752*.025852,lo=0,hi=.005;for(int i=0;i<100;i++){double I=(lo+hi)/2;if(nv*log(I/2.52e-9+1)+I*1000.568>5)hi=I;else lo=I;}chk("1N4148",o[7],lo);}
  for(int p=1;p>-2;p-=2){double c[]={0,1,0,5.0*p,.5, 1,1,2,430000,0, 1,1,3,1000,0, 7,3,2,100.0*p,0};int r=sim(4,4,c,o);double g=o[7]/o[4];printf("BJT %s r=%d gain %.3f %s\n",p>0?"NPN":"PNP",r,g,!r&&fabs(g-100)<.5?"PASS":"FAIL");}
+ // special diodes: 9 V or -9 V through 330 ohm
+ for(int d=16;d<19;d++)for(int p=1;p>-2;p-=2){double c[]={0,1,0,9.0*p,.5, 1,1,2,330,0, 5,2,0,(double)d,0};int r=sim(3,3,c,o);double v=o[6],i=o[7];
+  bool ok=d==16?(p>0?v>.5&&v<1.2:fabs(v+5.1)<.3):d==17?fabs(fabs(v)-6.8)<.3:(p>0?i>.008&&i<.012:v>-1.2);
+  printf("diode %d %+d r=%d v=%.3f i=%.5f %s\n",d,p,r,v,i,!r&&ok?"PASS":"FAIL");}
 }

@@ -1,6 +1,5 @@
 <?xml version="1.0" ?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <item android:id="@+id/shop" android:title="@string/shop" app:showAsAction="always"/>
     <item android:id="@+id/undo" android:title="@string/undo_symbol" app:showAsAction="always"/>
     <item android:id="@+id/redo" android:title="@string/redo_symbol" app:showAsAction="always"/>
     <item android:id="@+id/importFile" android:title="@string/import_json" app:showAsAction="never"/>
