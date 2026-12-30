@@ -72,8 +72,8 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
     override fun onDraw(g: Canvas) {
         val now = System.nanoTime()
         if (c.parts.any { it.t == 3 || it.t == 6 }) {
-            val h = ((now - last) / 1e9).coerceIn(1e-4, .05) / 20
-            res = solve(c, caps, h, fresh, 20, true); fresh = false
+            val h = ((now - last) / 1e9).coerceIn(1e-4, .05) / 10
+            res = solve(c, caps, h, fresh, 10, true); fresh = false
             if (now - shown > 200_000_000) { shown = now; post { report() } }
             postInvalidateOnAnimation()
         }

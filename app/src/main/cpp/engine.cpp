@@ -13,6 +13,7 @@ static void special(int d,double v,double&i,double&y){const double n=0.05,Ib=5e-
  else{double f=1e-9*exp(-v/0.05);i=1e-9-f+0.06*v*1e-6;y=f/0.05+6e-8;}}
 // stray node capacitance, only switched on for retries: Gp = C/h, Vp = last accepted node voltages
 static double Gp=0,Vp[256];
+static int itMax=500;
 // ---- linear layer: MNA matrix in A (last column = right side) ----
 // every element is linearised into branches: current a->b = G1*(Vp1-Vq1) + G2*(Vp2-Vq2) + J
 struct Br{int a,b,p,q,p2,q2;double G,G2,J;};
@@ -25,8 +26,9 @@ static bool lu(double M[][257],int N,double*x){
  for(int i=0;i<N;i++){int p=i;for(int r=i+1;r<N;r++)if(ab(M[r][i])>ab(M[p][i]))p=r;
   if(ab(M[p][i])<1e-30)return false;
   if(p!=i)for(int j=i;j<=N;j++){double t=M[i][j];M[i][j]=M[p][j];M[p][j]=t;}
-  for(int r=i+1;r<N;r++){double f=M[r][i]/M[i][i];if(f!=0)for(int j=i;j<=N;j++)M[r][j]-=f*M[i][j];}}
- for(int i=N-1;i>=0;i--){double t=M[i][N];for(int j=i+1;j<N;j++)t-=M[i][j]*x[j];x[i]=t/M[i][i];}
+  int col[257],nz=0;for(int j=i;j<=N;j++)if(M[i][j]!=0)col[nz++]=j;
+  for(int r=i+1;r<N;r++){if(M[r][i]==0)continue;double f=M[r][i]/M[i][i];for(int h=0;h<nz;h++)M[r][col[h]]-=f*M[i][col[h]];}}
+ for(int i=N-1;i>=0;i--){double t=M[i][N];for(int j=i+1;j<N;j++)if(M[i][j]!=0)t-=M[i][j]*x[j];x[i]=t/M[i][i];}
  return true;}
 // backward error of x, row by row
 static bool good(double M[][257],int N,const double*x){
@@ -72,14 +74,14 @@ static bool reduced(int N,double*X){
  int nk=0;for(int i=0;i<N;i++)if(!off[i])keep[nk++]=i;
  for(int i=0;i<nk;i++){for(int j=0;j<nk;j++)W[i][j]=R[keep[i]][keep[j]];W[i][nk]=R[keep[i]][N];}
  double y[256];int how=0;
- if((engineForce==1||nk>=24)&&krylov(W,nk,y))how=1;
+ if((engineForce==1||nk>=120)&&krylov(W,nk,y))how=1;
  else{if(!lu(W,nk,y))return false;}
  engineUsed[how]++;
  for(int i=0;i<N;i++)X[i]=0;
  for(int i=0;i<nk;i++)X[keep[i]]=y[i];
- for(int g=ng-1;g>=0;g--){int i=gone[g];double t=R[i][N];
+ bool before[256]={0};for(int h=0;h<ng;h++)before[gone[h]]=true;
+ for(int g=ng-1;g>=0;g--){int i=gone[g];before[i]=false;double t=R[i][N];
   // columns eliminated before i are no longer part of row i
-  bool before[256]={0};for(int h=0;h<g;h++)before[gone[h]]=true;
   for(int j=0;j<N;j++)if(j!=i&&!before[j])t-=R[i][j]*X[j];
   X[i]=t/R[i][i];}
  return good(A,N,X);}
@@ -133,7 +135,7 @@ static int solve(int n,int m,const double*c,const double*G,const double*J,double
   vc[k]=nv[k]*log(nv[k]/(1.41421356*is[k]));N++;nj++;}
  if(N>256)return 3;
  nNodes=n;
- for(int it=0;it<500;it++){
+ for(int it=0;it<itMax;it++){
   nb=0;
   for(int k=0,x=n;k<m;k++){const double*q=c+5*k;int t=q[0],a=q[1],b=q[2];
    if(t==0){double Y=1/q[4];add(a,b,a,b,Y,-q[3]*Y);}
@@ -219,7 +221,9 @@ static int step(int n,int m,const double*c,double*s,double*out,double h,bool be)
 static int advance(int n,int m,const double*c,double*s,double*out,double h,bool be,int depth){
  double d0[200],w0[200];for(int k=0;k<m;k++){d0[k]=vd[k];w0[k]=vw[k];}
  Gp=depth?1e-8/h:0;
+ itMax=depth<14?60:500;
  int r=step(n,m,c,s,out,h,be);
+ itMax=500;
  Gp=0;
  if(r!=2||depth>=14)return r;
  for(int k=0;k<m;k++){vd[k]=d0[k];vw[k]=w0[k];}
