@@ -4,6 +4,7 @@
 extern "C" int sim(int,int,const double*,double*);
 extern "C" int tran(int,int,const double*,double*,double*,double,int,int);
 void chk(const char*s,double got,double want){double e=fabs(got-want)/fabs(want);printf("%s got %.9g want %.9g err %.1e %s\n",s,got,want,e,e<1e-6?"PASS":"FAIL");}
+extern int engineForce;
 int main(){double o[30];
  {double c[]={0,1,0,9,.5, 1,1,0,1000,0};sim(2,2,c,o);chk("single R",o[4],9/1000.5);chk("power",9*o[1]-o[1]*o[1]*.5,o[5]);}
  {double c[]={0,1,0,9,.5, 1,1,2,100,0, 1,2,0,220,0};sim(3,3,c,o);chk("series",o[4],9/320.5);chk("KVL",o[3]+o[6],o[0]);}
@@ -32,4 +33,9 @@ int main(){double o[30];
  for(int d=16;d<19;d++)for(int p=1;p>-2;p-=2){double c[]={0,1,0,9.0*p,.5, 1,1,2,330,0, 5,2,0,(double)d,0};int r=sim(3,3,c,o);double v=o[6],i=o[7];
   bool ok=d==16?(p>0?v>.5&&v<1.2:fabs(v+5.1)<.3):d==17?fabs(fabs(v)-6.8)<.3:(p>0?i>.008&&i<.012:v>-1.2);
   printf("diode %d %+d r=%d v=%.3f i=%.5f %s\n",d,p,r,v,i,!r&&ok?"PASS":"FAIL");}
+ // two independent circuits in one board give the same answers as alone
+ {double c[]={0,1,0,9,.5, 1,1,0,1000,0, 0,2,0,5,.5, 1,2,0,100,0};int r=sim(3,4,c,o);printf("islands %s\n",!r&&fabs(o[4]-9/1000.5)<1e-9&&fabs(o[10]-5/100.5)<1e-9?"PASS":"FAIL");}
+ // the three linear paths agree
+ {double c[]={0,1,0,5,.5, 1,1,2,430000,0, 1,1,3,1000,0, 7,3,2,100,0},a[12],b[12];sim(4,4,c,a);
+  for(int f=1;f<3;f++){engineForce=f;int r=sim(4,4,c,b);double e=0;for(int i=0;i<12;i++)e+=fabs(a[i]-b[i]);printf("%s agrees r=%d %s\n",f==1?"Krylov":"tableau",r,!r&&e<1e-6?"PASS":"FAIL");}engineForce=0;}
 }

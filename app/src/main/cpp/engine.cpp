@@ -1,9 +1,8 @@
-// Nodal analysis, Newton-Raphson, TR-BDF2 transient. No libc except libm.
+// Modified nodal analysis, Newton-Raphson, TR-BDF2 transient. No libc except libm.
 extern "C" double exp(double); extern "C" double log(double);
 static double A[256][257], vd[200], vw[200];
+static int nNodes;
 static double ab(double x){return x<0?-x:x;}
-static void g(int a,int b,double G){A[a][a]+=G;A[b][b]+=G;A[a][b]-=G;A[b][a]-=G;}
-// types: 0 battery(V,col4=Rint) 1 res 2 LED 3 cap 4 switch 5 1N4148 6 inductor. reactive: i=G*v+J
 static double pj(double v,double o,double u,double c,bool&l){
  if(v>c&&ab(v-o)>2*u){double z=1+(v-o)/u;l=true;return o>0?(z>0?o+u*log(z):c):u*log(v/u);}return v;}
 // diode models 16 Zener, 17 bidirectional TVS, 18 constant-current: current i and slope y at junction voltage v
@@ -12,12 +11,118 @@ static void special(int d,double v,double&i,double&y){const double n=0.05,Ib=5e-
  else if(d==17){double f=Ib*exp((v-6.8)/n),r=Ib*exp(-(v+6.8)/n);i=f-r;y=(f+r)/n;}
  else if(v>0){i=0.0104*v/(v+0.2);y=0.0104*0.2/((v+0.2)*(v+0.2));}
  else{double f=1e-9*exp(-v/0.05);i=1e-9-f+0.06*v*1e-6;y=f/0.05+6e-8;}}
+// stray node capacitance, only switched on for retries: Gp = C/h, Vp = last accepted node voltages
+static double Gp=0,Vp[256];
+// ---- linear layer: MNA matrix in A (last column = right side) ----
+// every element is linearised into branches: current a->b = G1*(Vp1-Vq1) + G2*(Vp2-Vq2) + J
+struct Br{int a,b,p,q,p2,q2;double G,G2,J;};
+static Br br[640];static int nb;
+static double R[256][257],W[256][257],T[640][641],Gs=0;  // Gs: shunt for DC gmin stepping
+int engineForce=0;            // host tests only: 1 = Krylov, 2 = sparse tableau
+int engineUsed[3];            // solves done by {LU, Krylov, tableau}
+static void add(int a,int b,int p,int q,double G,double J,int p2=0,int q2=0,double G2=0){br[nb++]={a,b,p,q,p2,q2,G,G2,J};}
+static bool lu(double M[][257],int N,double*x){
+ for(int i=0;i<N;i++){int p=i;for(int r=i+1;r<N;r++)if(ab(M[r][i])>ab(M[p][i]))p=r;
+  if(ab(M[p][i])<1e-30)return false;
+  if(p!=i)for(int j=i;j<=N;j++){double t=M[i][j];M[i][j]=M[p][j];M[p][j]=t;}
+  for(int r=i+1;r<N;r++){double f=M[r][i]/M[i][i];if(f!=0)for(int j=i;j<=N;j++)M[r][j]-=f*M[i][j];}}
+ for(int i=N-1;i>=0;i--){double t=M[i][N];for(int j=i+1;j<N;j++)t-=M[i][j]*x[j];x[i]=t/M[i][i];}
+ return true;}
+// backward error of x, row by row
+static bool good(double M[][257],int N,const double*x){
+ for(int i=0;i<N;i++){double r=-M[i][N],s=ab(M[i][N]);for(int j=0;j<N;j++){r+=M[i][j]*x[j];s+=ab(M[i][j]*x[j]);}
+  if(!(ab(r)<=1e-10*s+1e-14))return false;}
+ return true;}
+// Krylov: BiCGSTAB preconditioned with ILU(0)
+static bool krylov(double M[][257],int N,double*x){
+ static double L[256][256];
+ for(int i=0;i<N;i++)for(int j=0;j<N;j++)L[i][j]=M[i][j];
+ for(int i=1;i<N;i++)for(int k=0;k<i;k++){if(L[i][k]==0)continue;if(ab(L[k][k])<1e-30)return false;
+  L[i][k]/=L[k][k];for(int j=k+1;j<N;j++)if(L[i][j]!=0)L[i][j]-=L[i][k]*L[k][j];}
+ for(int i=0;i<N;i++)if(ab(L[i][i])<1e-30)return false;
+ auto pre=[&](const double*in,double*o){
+  for(int i=0;i<N;i++){double t=in[i];for(int j=0;j<i;j++)t-=L[i][j]*o[j];o[i]=t;}
+  for(int i=N-1;i>=0;i--){double t=o[i];for(int j=i+1;j<N;j++)t-=L[i][j]*o[j];o[i]=t/L[i][i];}};
+ auto mul=[&](const double*in,double*o){for(int i=0;i<N;i++){double t=0;for(int j=0;j<N;j++)t+=M[i][j]*in[j];o[i]=t;}};
+ auto dot=[&](const double*a,const double*b){double t=0;for(int i=0;i<N;i++)t+=a[i]*b[i];return t;};
+ double r[256],r0[256],p[256],v[256],y[256],z[256],t[256],q[256];
+ double b[256];for(int i=0;i<N;i++)b[i]=M[i][N];
+ pre(b,x);mul(x,r);for(int i=0;i<N;i++){r[i]=b[i]-r[i];r0[i]=r[i];p[i]=v[i]=0;}
+ double rho=1,al=1,om=1;
+ for(int it=0;it<40;it++){
+  if(good(M,N,x))return true;
+  double rn=dot(r0,r);if(rn==0||om==0)break;
+  double be=(rn/rho)*(al/om);rho=rn;for(int i=0;i<N;i++)p[i]=r[i]+be*(p[i]-om*v[i]);
+  pre(p,y);mul(y,v);double d=dot(r0,v);if(d==0)break;al=rho/d;
+  for(int i=0;i<N;i++){x[i]+=al*y[i];q[i]=r[i]-al*v[i];}
+  pre(q,z);mul(z,t);double tt=dot(t,t);om=tt>0?dot(t,q)/tt:0;
+  for(int i=0;i<N;i++){x[i]+=om*z[i];r[i]=q[i]-om*t[i];}}
+ return good(M,N,x);}
+// Order reduction: exact Kron (Schur) elimination of simple nodes, then Krylov or LU on what is left
+static bool reduced(int N,double*X){
+ static int gone[256],keep[256];static bool off[256];
+ for(int i=0;i<N;i++){off[i]=false;for(int j=0;j<=N;j++)R[i][j]=A[i][j];}
+ int ng=0;
+ for(int i=1;i<N;i++){int deg=0;double col=0;
+  for(int j=0;j<N;j++)if(j!=i&&!off[j]&&(R[i][j]!=0||R[j][i]!=0)){deg++;if(ab(R[j][i])>col)col=ab(R[j][i]);}
+  if(deg>2||ab(R[i][i])<col||ab(R[i][i])<1e-9)continue;
+  off[i]=true;gone[ng++]=i;
+  for(int r=0;r<N;r++){if(off[r]||R[r][i]==0)continue;double f=R[r][i]/R[i][i];
+   for(int j=0;j<=N;j++)if(j==N||!off[j])R[r][j]-=f*R[i][j];R[r][i]=0;}}
+ int nk=0;for(int i=0;i<N;i++)if(!off[i])keep[nk++]=i;
+ for(int i=0;i<nk;i++){for(int j=0;j<nk;j++)W[i][j]=R[keep[i]][keep[j]];W[i][nk]=R[keep[i]][N];}
+ double y[256];int how=0;
+ if((engineForce==1||nk>=24)&&krylov(W,nk,y))how=1;
+ else{if(!lu(W,nk,y))return false;}
+ engineUsed[how]++;
+ for(int i=0;i<N;i++)X[i]=0;
+ for(int i=0;i<nk;i++)X[keep[i]]=y[i];
+ for(int g=ng-1;g>=0;g--){int i=gone[g];double t=R[i][N];
+  // columns eliminated before i are no longer part of row i
+  bool before[256]={0};for(int h=0;h<g;h++)before[gone[h]]=true;
+  for(int j=0;j<N;j++)if(j!=i&&!before[j])t-=R[i][j]*X[j];
+  X[i]=t/R[i][i];}
+ return good(A,N,X);}
+// Sparse tableau: unknowns node voltages, branch currents and branch voltages. Used when nodal form fails
+static bool tableau(int N,double gmin,double*X){
+ int S=N+2*nb;if(S>640)return false;
+ int I=N,U=N+nb;
+ for(int i=0;i<S;i++)for(int j=0;j<=S;j++)T[i][j]=0;
+ for(int i=1;i<N;i++){double gp=i<nNodes?Gp:0;T[i][i]=gmin+Gs+gp;T[i][S]=gp*Vp[i];}
+ T[0][0]=1;
+ for(int k=0;k<nb;k++){const Br&e=br[k];
+  if(e.a)T[e.a][I+k]+=1;if(e.b)T[e.b][I+k]-=1;                 // KCL
+  double*v=T[N+k];v[U+k]=1;v[e.a]-=1;v[e.b]+=1;                // KVL
+  double*c=T[U+k];
+  if(e.G2==0&&e.p==e.a&&e.q==e.b&&e.G>1){c[U+k]=1;c[I+k]=-1/e.G;c[S]=-e.J/e.G;}  // resistance form
+  else{c[I+k]=1;c[S]=e.J;c[e.p]-=e.G;c[e.q]+=e.G;c[e.p2]-=e.G2;c[e.q2]+=e.G2;}}
+ static int col[641];
+ for(int i=0;i<S;i++){int p=i;for(int r=i+1;r<S;r++)if(ab(T[r][i])>ab(T[p][i]))p=r;
+  if(ab(T[p][i])<1e-30)return false;
+  if(p!=i)for(int j=i;j<=S;j++){double t=T[i][j];T[i][j]=T[p][j];T[p][j]=t;}
+  int nz=0;for(int j=i;j<=S;j++)if(T[i][j]!=0)col[nz++]=j;      // sparse row update
+  for(int r=i+1;r<S;r++){if(T[r][i]==0)continue;double f=T[r][i]/T[i][i];for(int h=0;h<nz;h++)T[r][col[h]]-=f*T[i][col[h]];}}
+ static double x[640];
+ for(int i=S-1;i>=0;i--){double t=T[i][S];for(int j=i+1;j<S;j++)if(T[i][j]!=0)t-=T[i][j]*x[j];x[i]=t/T[i][i];}
+ for(int i=0;i<N;i++)X[i]=x[i];
+ engineUsed[2]++;return true;}
+// modified nodal analysis first, tableau as the second formulation
+static bool linear(int N,double*X){
+ for(int i=0;i<N;i++)for(int j=0;j<=N;j++)A[i][j]=(i==j)?1e-12+Gs:0;
+ for(int k=0;k<nb;k++){const Br&e=br[k];
+  double G[2]={e.G,e.G2};int p[2]={e.p,e.p2},q[2]={e.q,e.q2};
+  for(int h=0;h<2;h++){A[e.a][p[h]]+=G[h];A[e.a][q[h]]-=G[h];A[e.b][p[h]]-=G[h];A[e.b][q[h]]+=G[h];}
+  A[e.a][N]-=e.J;A[e.b][N]+=e.J;}
+ if(Gp>0)for(int i=1;i<N&&i<256;i++)if(i<nNodes){A[i][i]+=Gp;A[i][N]+=Gp*Vp[i];}
+ for(int j=0;j<=N;j++)A[0][j]=(j==0);
+ if(engineForce!=2&&reduced(N,X))return true;
+ return tableau(N,1e-12,X);}
 // type 7 BJT: a=collector b=base col4=emitter value=beta (negative: PNP). Ebers-Moll
-static void bjt(const double*q,int k,int N){const double T=0.025852,Is=1e-14,br=2;
- int c=q[1],b=q[2],e=q[4];double s=q[3]<0?-1:1,bf=ab(q[3]),x=exp(vd[k]/T),y=exp(vw[k]/T),f=Is*(x-1),r=Is*(y-1),gf=Is*x/T,gr=Is*y/T;
- double P[2]={gf,gf/bf},Q[2]={-(1+1/br)*gr,gr/br},I[2]={f-(1+1/br)*r,f/bf+r/br};int row[2]={c,b};
- for(int i=0;i<2;i++){double j=s*(I[i]-P[i]*vd[k]-Q[i]*vw[k]);int ns[2]={row[i],e};
-  for(int h=0;h<2;h++){double m=h?-1:1;int n=ns[h];A[n][b]+=m*(P[i]+Q[i]);A[n][e]-=m*P[i];A[n][c]-=m*Q[i];A[n][N]-=m*j;}}}
+static void bjt(const double*q,double vbe,double vbc){const double T=0.025852,Is=1e-14,rv=2;
+ int c=q[1],b=q[2],e=q[4];double s=q[3]<0?-1:1,bf=ab(q[3]),x=exp(vbe/T),y=exp(vbc/T),f=Is*(x-1),r=Is*(y-1),gf=Is*x/T,gr=Is*y/T;
+ add(c,e,b,e,gf,s*(f-r-gf*vbe+gr*vbc),b,c,-gr);
+ add(b,e,b,e,gf/bf,s*(f-gf*vbe)/bf);
+ add(b,c,b,c,gr/rv,s*(r-gr*vbc)/rv);}
 static int solve(int n,int m,const double*c,const double*G,const double*J,double*out){
  double V[256]={0},X[256],is[200],nv[200],rs[200],vc[200];
  const double VT=0.025852,VF[16]={2.0,2.2,3.1,2.1,3.2,2.05,1.3,3.4,3.0,2.02,1.9,3.0,2.4,3.05,3.15,3.12};
@@ -27,21 +132,17 @@ static int solve(int n,int m,const double*c,const double*G,const double*J,double
   int d=t==5?(int)c[5*k+3]:0;nv[k]=(t==2?2:DM[d][1])*VT;rs[k]=t==2?5:DM[d][2];is[k]=t==2?.02/(exp((VF[(int)c[5*k+3]]-.1)/nv[k])-1):DM[d][0];
   vc[k]=nv[k]*log(nv[k]/(1.41421356*is[k]));N++;nj++;}
  if(N>256)return 3;
+ nNodes=n;
  for(int it=0;it<500;it++){
-  for(int i=0;i<N;i++)for(int j=0;j<=N;j++)A[i][j]=(i==j)?1e-12:0;
+  nb=0;
   for(int k=0,x=n;k<m;k++){const double*q=c+5*k;int t=q[0],a=q[1],b=q[2];
-   if(t==0){double Y=1/q[4];g(a,b,Y);A[a][N]+=q[3]*Y;A[b][N]-=q[3]*Y;}
-   else if(t==1)g(a,b,1/q[3]);
-   else if(t==3||t==6){g(a,b,G[k]);A[a][N]-=J[k];A[b][N]+=J[k];}
-   else if(t==4){if((int)q[3]&1)g(a,b,1/(q[4]>0?q[4]:1e-3));}
-   else if(t==7)bjt(q,k,N);
-   else{double Y,I;if(t==5&&q[3]>=16){special(q[3],vd[k],I,Y);I-=Y*vd[k];}else{double e=exp(vd[k]/nv[k]);Y=is[k]*e/nv[k];I=is[k]*(e-1)-Y*vd[k];}g(a,x,1/rs[k]);g(x,b,Y);A[x][N]-=I;A[b][N]+=I;x++;}}
-  for(int j=0;j<=N;j++)A[0][j]=(j==0);
-  for(int i=0;i<N;i++){int p=i;for(int r=i+1;r<N;r++)if(ab(A[r][i])>ab(A[p][i]))p=r;
-   if(ab(A[p][i])<1e-30)return 1;
-   if(p!=i)for(int j=i;j<=N;j++){double t=A[i][j];A[i][j]=A[p][j];A[p][j]=t;}
-   for(int r=i+1;r<N;r++){double f=A[r][i]/A[i][i];if(f!=0)for(int j=i;j<=N;j++)A[r][j]-=f*A[i][j];}}
-  for(int i=N-1;i>=0;i--){double s=A[i][N];for(int j=i+1;j<N;j++)s-=A[i][j]*X[j];X[i]=s/A[i][i];}
+   if(t==0){double Y=1/q[4];add(a,b,a,b,Y,-q[3]*Y);}
+   else if(t==1)add(a,b,a,b,1/q[3],0);
+   else if(t==3||t==6)add(a,b,a,b,G[k],J[k]);
+   else if(t==4){if((int)q[3]&1)add(a,b,a,b,1/(q[4]>0?q[4]:1e-3),0);}
+   else if(t==7)bjt(q,vd[k],vw[k]);
+   else{double Y,I;if(t==5&&q[3]>=16){special(q[3],vd[k],I,Y);I-=Y*vd[k];}else{double e=exp(vd[k]/nv[k]);Y=is[k]*e/nv[k];I=is[k]*(e-1)-Y*vd[k];}add(a,x,a,x,1/rs[k],0);add(x,b,x,b,Y,I);x++;}}
+  if(!linear(N,X))return 1;
   for(int i=0;i<N;i++)V[i]=X[i];
   double d=0;bool lim=false;
   for(int k=0,x=n;k<m;k++){int t=c[5*k];if(t==7){int C=c[5*k+1],B=c[5*k+2],Em=c[5*k+4];double s=c[5*k+3]<0?-1:1,T=0.025852,cr=T*log(T/1.41421356e-14);
@@ -57,31 +158,88 @@ static int solve(int n,int m,const double*c,const double*G,const double*J,double
     if(t==7){int e=q[4];double s=q[3]<0?-1:1,f=1e-14*(exp(vd[k]/0.025852)-1),r=1e-14*(exp(vw[k]/0.025852)-1),ic=s*(f-1.5*r),ib=s*(f/ab(q[3])+r/2);
      v=V[a]-V[e];out[3*k]=v;out[3*k+1]=ic;out[3*k+2]=v*ic+(V[(int)q[2]]-V[e])*ib;continue;}
     out[3*k]=v;out[3*k+1]=i;out[3*k+2]=v*i;}
+   for(int i=0;i<n;i++)Vp[i]=V[i];
    return 0;}
  }
  return 2;
 }
 static double GG[200],JJ[200];
+// ---- domain decomposition ----
+// Parts that share no node except ground cannot affect each other. Each such island is its own
+// small system, and in a transient integrates its whole window with its own step (waveform
+// relaxation with exact partitions: one sweep converges).
+static double C2[1000],S2[400],O2[600],VD[200],VW[200],VP[1024];
+static int ord[200],first[201],nn[200],ni;
+static int find(int*p,int i){while(p[i]!=i)i=p[i]=p[p[i]];return i;}
+static void split(int n,int m,const double*c){
+ static int p[256],root[200],loc[256];
+ for(int i=0;i<n;i++)p[i]=i;
+ for(int k=0;k<m;k++){const double*q=c+5*k;int a=q[1],b=q[2],e=q[0]==7?(int)q[4]:0,x=0;
+  int t[3]={a,b,e};for(int h=0;h<3;h++)if(t[h]){if(x)p[find(p,t[h])]=find(p,x);else x=t[h];}}
+ for(int k=0;k<m;k++){const double*q=c+5*k;int a=q[1],b=q[2],e=q[0]==7?(int)q[4]:0,x=a?a:b?b:e;root[k]=x?find(p,x):0;}
+ static bool done[200];for(int k=0;k<m;k++)done[k]=false;
+ ni=0;int at=0;
+ for(int k=0;k<m;k++){if(done[k])continue;first[ni]=at;
+  for(int i=0;i<n;i++)loc[i]=-1;loc[0]=0;int used=1;
+  for(int j=k;j<m;j++){if(done[j]||root[j]!=root[k])continue;done[j]=true;ord[at]=j;
+   double*d=C2+5*at;for(int h=0;h<5;h++)d[h]=c[5*j+h];
+   int cols[3]={1,2,4};for(int h=0;h<(d[0]==7?3:2);h++){int v=d[cols[h]];if(loc[v]<0)loc[v]=used++;d[cols[h]]=loc[v];}
+   at++;}
+  nn[ni++]=used;}
+ first[ni]=at;}
+// DC, with gmin stepping when Newton does not converge from zero
+static int dc(int n,int m,const double*c,const double*G,const double*J,double*out){
+ int r=solve(n,m,c,G,J,out);if(r!=2)return r;
+ for(int k=0;k<m;k++)vd[k]=vw[k]=0;
+ for(double g=1e-2;g>1e-10;g/=10){Gs=g;r=solve(n,m,c,G,J,out);if(r){Gs=0;return r;}}
+ Gs=0;return solve(n,m,c,G,J,out);}
 // DC: capacitor open, inductor 1 mOhm
 extern "C" int sim(int n,int m,const double*c,double*out){
- if(m>200)return 3;
- for(int k=0;k<m;k++){GG[k]=c[5*k]==6?1000:0;JJ[k]=0;vd[k]=vw[k]=0;}
- return solve(n,m,c,GG,JJ,out);}
+ if(m>200||n>256)return 3;
+ split(n,m,c);
+ for(int i=0;i<ni;i++){int f=first[i],len=first[i+1]-f;
+  for(int k=0;k<len;k++){GG[k]=C2[5*(f+k)]==6?1000:0;JJ[k]=0;vd[k]=vw[k]=0;}
+  int r=dc(nn[i],len,C2+5*f,GG,JJ,O2+3*f);if(r)return r;}
+ for(int k=0;k<m;k++)for(int h=0;h<3;h++)out[3*ord[k]+h]=O2[3*k+h];
+ return 0;}
+// one TR-BDF2 step of length h (backward Euler if be)
+static int step(int n,int m,const double*c,double*s,double*out,double h,bool be){
+ const double y=0.5857864376269049,z=(1-y)*(1-y),w=y*(2-y);
+ for(int k=0;k<m;k++){int t=c[5*k];double val=c[5*k+3],v=s[2*k],i=s[2*k+1];
+  if(t==3){GG[k]=(be?1:2/y)*val/h;JJ[k]=-(GG[k]*v+(be?0:i));}
+  if(t==6){GG[k]=(be?1:y/2)*h/val;JJ[k]=i+(be?0:GG[k]*v);}}
+ int r=solve(n,m,c,GG,JJ,out);if(r)return r;
+ if(!be){for(int k=0;k<m;k++){int t=c[5*k];
+    if(t==3)JJ[k]=-GG[k]*(out[3*k]-z*s[2*k])/w;
+    if(t==6)JJ[k]=(out[3*k+1]-z*s[2*k+1])/w;}
+  r=solve(n,m,c,GG,JJ,out);if(r)return r;}
+ for(int k=0;k<m;k++){s[2*k]=out[3*k];s[2*k+1]=out[3*k+1];}
+ return 0;}
+// A circuit that flips (multivibrator) may not converge at the frame's step: retry as two halves
+static int advance(int n,int m,const double*c,double*s,double*out,double h,bool be,int depth){
+ double d0[200],w0[200];for(int k=0;k<m;k++){d0[k]=vd[k];w0[k]=vw[k];}
+ Gp=depth?1e-8/h:0;
+ int r=step(n,m,c,s,out,h,be);
+ Gp=0;
+ if(r!=2||depth>=14)return r;
+ for(int k=0;k<m;k++){vd[k]=d0[k];vw[k]=w0[k];}
+ r=advance(n,m,c,s,out,h/2,be,depth+1);if(r)return r;
+ return advance(n,m,c,s,out,h/2,false,depth+1);}
 // s: m rows {v,i}. restart: first step is backward Euler (i of C, v of L unknown)
 extern "C" int tran(int n,int m,const double*c,double*s,double*out,double h,int steps,int restart){
- if(m>200)return 3;
- const double y=0.5857864376269049,z=(1-y)*(1-y),w=y*(2-y);
- if(restart)for(int k=0;k<m;k++)vd[k]=vw[k]=0;
- for(int n_=0;n_<steps;n_++){bool be=restart&&n_==0;
-  for(int k=0;k<m;k++){int t=c[5*k];double val=c[5*k+3],v=s[2*k],i=s[2*k+1];
-   if(t==3){GG[k]=(be?1:2/y)*val/h;JJ[k]=-(GG[k]*v+(be?0:i));}
-   if(t==6){GG[k]=(be?1:y/2)*h/val;JJ[k]=i+(be?0:GG[k]*v);}}
-  int r=solve(n,m,c,GG,JJ,out);if(r)return r;
-  if(!be){for(int k=0;k<m;k++){int t=c[5*k];
-     if(t==3)JJ[k]=-GG[k]*(out[3*k]-z*s[2*k])/w;
-     if(t==6)JJ[k]=(out[3*k+1]-z*s[2*k+1])/w;}
-   r=solve(n,m,c,GG,JJ,out);if(r)return r;}
-  for(int k=0;k<m;k++){s[2*k]=out[3*k];s[2*k+1]=out[3*k+1];}}
+ if(m>200||n>256)return 3;
+ split(n,m,c);
+ if(restart){for(int k=0;k<200;k++)VD[k]=VW[k]=0;for(int i=0;i<1024;i++)VP[i]=0;}
+ for(int k=0;k<m;k++){S2[2*k]=s[2*ord[k]];S2[2*k+1]=s[2*ord[k]+1];}
+ int off=0;
+ for(int i=0;i<ni;i++){int f=first[i],len=first[i+1]-f;
+  for(int k=0;k<len;k++){vd[k]=VD[f+k];vw[k]=VW[f+k];}
+  for(int v=0;v<nn[i];v++)Vp[v]=VP[off+v];
+  for(int t=0;t<steps;t++){int r=advance(nn[i],len,C2+5*f,S2+2*f,O2+3*f,h,restart&&t==0,0);if(r)return r;}
+  for(int k=0;k<len;k++){VD[f+k]=vd[k];VW[f+k]=vw[k];}
+  for(int v=0;v<nn[i];v++)VP[off+v]=Vp[v];
+  off+=nn[i];}
+ for(int k=0;k<m;k++){int j=ord[k];s[2*j]=S2[2*k];s[2*j+1]=S2[2*k+1];for(int h2=0;h2<3;h2++)out[3*j+h2]=O2[3*k+h2];}
  return 0;}
 #ifdef __ANDROID__
 #include <jni.h>
