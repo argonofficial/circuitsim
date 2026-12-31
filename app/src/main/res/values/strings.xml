@@ -51,7 +51,7 @@
         <item>@string/part_capacitor</item>
         <item>@string/part_switch</item>
         <item>@string/part_diode</item>
-        <item>@string/part_inductor</item><item>@string/part_transistor</item>
+        <item>@string/part_inductor</item><item>@string/part_transistor</item><item>@string/part_seg7</item><item>@string/part_seg14</item><item>@string/part_pot</item><item>@string/part_mosfet</item><item>@string/part_lamp</item><item>@string/part_fuse</item>
     </string-array>
     <string-array name="led_colors">
         <item>@string/led_red</item>
@@ -62,4 +62,12 @@
         <item>@string/led_orange</item><item>Infrared</item><item>Ultraviolet</item><item>Pink</item><item>Amber</item><item>Deep red</item><item>Cyan</item><item>Lime</item><item>Warm white</item><item>Cool white</item><item>Royal blue</item>
     </string-array>
     <string name="part_transistor">Transistor</string>
+    <string name="part_seg7">7-segment</string>
+    <string name="part_seg14">14-segment</string>
+    <string name="part_pot">Potentiometer</string>
+    <string name="part_mosfet">MOSFET</string>
+    <string name="part_lamp">Lamp</string>
+    <string name="part_fuse">Fuse</string>
+    <string name="title_rated_volts">Rated volts</string>
+    <string name="title_amps">Blows above (amps)</string>
 </resources>

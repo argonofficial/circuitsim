@@ -38,4 +38,9 @@ int main(){double o[30];
  // the three linear paths agree
  {double c[]={0,1,0,5,.5, 1,1,2,430000,0, 1,1,3,1000,0, 7,3,2,100,0},a[12],b[12];sim(4,4,c,a);
   for(int f=1;f<3;f++){engineForce=f;int r=sim(4,4,c,b);double e=0;for(int i=0;i<12;i++)e+=fabs(a[i]-b[i]);printf("%s agrees r=%d %s\n",f==1?"Krylov":"tableau",r,!r&&e<1e-6?"PASS":"FAIL");}engineForce=0;}
+ // MOSFET: N and P switch a 1k load, gate on and off
+ for(int p=1;p>-2;p-=2)for(int on=0;on<2;on++){double g=on?9:0,c[]={0,1,0,9.0*p,.5, 1,1,2,1000,0, 8,2,3,2.0*p,0, 1,3,on?1.0:0.0,10,0};int r=sim(4,4,c,o);double i=fabs(o[7]);
+  printf("mosfet %+d on=%d r=%d i=%.5f %s\n",p,on,r,i,!r&&(on?i>.0085:i<1e-6)?"PASS":"FAIL");(void)g;}
+ // lamp takes 1 W at rated voltage
+ {double c[]={0,1,0,6,1e-3, 9,1,0,6,0};int r=sim(2,2,c,o);printf("lamp %.3f W %s\n",o[5],!r&&fabs(o[5]-1)<.01?"PASS":"FAIL");}
 }

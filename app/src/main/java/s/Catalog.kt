@@ -83,6 +83,9 @@ BC558|-420|PNP, 30 V, 100 mA
 2N5401|-70|PNP high voltage, 150 V
 MPSA42|60|NPN, 300 V
 TIP41C|35|NPN power, 100 V, 6 A
-TIP42C|-35|PNP power, 100 V, 6 A""")
+TIP42C|-35|PNP power, 100 V, 6 A""") +
+    table(8, "Red, common cathode|0|Each segment is a red LED\nGreen, common cathode|1|Each segment is a green LED\nBlue, common cathode|2|Each segment is a blue LED\nYellow, common cathode|3|Each segment is a yellow LED\nWhite, common cathode|4|Each segment is a white LED\nRed, common anode|100|Each segment is a red LED\nGreen, common anode|101|Each segment is a green LED\nBlue, common anode|102|Each segment is a blue LED\nYellow, common anode|103|Each segment is a yellow LED\nWhite, common anode|104|Each segment is a white LED") +
+    table(9, "Red, common cathode|0|Each segment is a red LED\nGreen, common cathode|1|Each segment is a green LED\nBlue, common cathode|2|Each segment is a blue LED\nYellow, common cathode|3|Each segment is a yellow LED\nWhite, common cathode|4|Each segment is a white LED\nRed, common anode|100|Each segment is a red LED\nGreen, common anode|101|Each segment is a green LED\nBlue, common anode|102|Each segment is a blue LED\nYellow, common anode|103|Each segment is a yellow LED\nWhite, common anode|104|Each segment is a white LED") +
+    table(11, "N-channel|2.0|Turns on above 2 V gate to source\nP-channel|-2.0|Turns on below -2 V gate to source")
 fun nameOf(t: Int, v: Double) = catalog.firstOrNull { it.t == t && if (t == 4) it.v.toInt() / 2 == v.toInt() / 2 else it.v == v }?.name ?: "custom"
 

@@ -7,61 +7,125 @@ object M {
     external fun sim(n: Int, m: Int, c: DoubleArray, out: DoubleArray): Int
     external fun tran(n: Int, m: Int, c: DoubleArray, s: DoubleArray, out: DoubleArray, h: Double, steps: Int, restart: Int): Int
 }
-data class Part(val id: Int, val t: Int, val x: Float, val y: Float, val r: Int, val v: Double)
+data class Part(val id: Int, val t: Int, val x: Float, val y: Float, val r: Int, val v: Double, val s: Double = 0.0)
+const val K = 16   // pin key = part id * K + pin number
+class Sol(val first: DoubleArray, val second: Int, val seg: Map<Int, DoubleArray> = mapOf())
 data class Circuit(val parts: List<Part> = listOf(), val wires: List<Pair<Int, Int>> = listOf()) {
-    fun index(k: Int) = parts.indexOfFirst { it.id == k / 3 }
-    fun pos(k: Int) = term(parts[index(k)], k % 3)
+    fun index(k: Int) = parts.indexOfFirst { it.id == k / K }
+    fun pos(k: Int) = term(parts[index(k)], k % K)
     fun toJson(): String = JSONObject().put("format", "circuitsim").put("version", 1)
-        .put("parts", JSONArray(parts.map { JSONObject().put("id", it.id).put("type", kinds[it.t]).put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("rotation", it.r).put("value", it.v) }))
-        .put("wires", JSONArray(wires.map { JSONArray(listOf(it.first / 3, it.first % 3, it.second / 3, it.second % 3)) })).toString(2)
+        .put("parts", JSONArray(parts.map { JSONObject().put("id", it.id).put("type", kinds[it.t]).put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("rotation", it.r).put("value", it.v).put("setting", it.s) }))
+        .put("wires", JSONArray(wires.map { JSONArray(listOf(it.first / K, it.first % K, it.second / K, it.second % K)) })).toString(2)
 }
 val contact = doubleArrayOf(.01, .05, .05, .1, .03, .005, .05, .02, .15, .03, .001, .01, .04, .02, .02, .02)
-val kinds = listOf("battery", "resistor", "led", "capacitor", "switch", "diode", "inductor", "transistor")
-val ranges = listOf(0.0..100.0, 1.0..1e7, 0.0..15.0, 1e-9..1.0, 0.0..31.0, 0.0..18.0, 1e-6..100.0, -1000.0..1000.0)
+val kinds = listOf("battery", "resistor", "led", "capacitor", "switch", "diode", "inductor", "transistor", "seg7", "seg14", "potentiometer", "mosfet", "lamp", "fuse")
+val ranges = listOf(0.0..100.0, 1.0..1e7, 0.0..15.0, 1e-9..1.0, 0.0..31.0, 0.0..18.0, 1e-6..100.0, -1000.0..1000.0, 0.0..104.0, 0.0..104.0, 1.0..1e7, -10.0..10.0, 1.0..100.0, 0.001..20.0)
 // switch type 13 is the changeover: pin 0 is common, pins 1 and 2 are the throws
 fun changeover(p: Part) = p.t == 4 && p.v.toInt() / 2 == 13
-fun pins(p: Part) = if (p.t == 7 || changeover(p)) 3 else 2
+fun pins(p: Part) = when { p.t == 8 -> 10; p.t == 9 -> 16; p.t == 7 || p.t == 10 || p.t == 11 || changeover(p) -> 3; else -> 2 }
+// 7-segment: pin numbers 1 to 10 of the common 5011 package (3 and 8 are both common)
+val pins7 = listOf("e", "d", "COM", "c", "dp", "b", "a", "COM", "f", "g")
+// 14-segment: segment names as used by HT16K33 boards
+val pins14 = listOf("a", "b", "c", "d", "e", "f", "g1", "g2", "h", "j", "k", "l", "m", "n", "dp", "COM")
+fun segments(t: Int) = if (t == 8) listOf("a", "b", "c", "d", "e", "f", "g", "dp") else pins14.dropLast(1)
 fun fromJson(text: String): Circuit? = runCatching {
     val o = JSONObject(text)
     require(o.getString("format") == "circuitsim" && o.getInt("version") == 1)
     val p = o.getJSONArray("parts"); val w = o.getJSONArray("wires")
     require(p.length() <= 40 && w.length() <= 80)
     val parts = List(p.length()) { i -> val j = p.getJSONObject(i)
-        Part(j.getInt("id"), kinds.indexOf(j.getString("type")), j.getDouble("x").toFloat(), j.getDouble("y").toFloat(), j.getInt("rotation"), j.getDouble("value")) }
-    require(parts.all { it.id in 1..100000 && it.t >= 0 && it.r in 0..3 && it.v in ranges[it.t] && it.x.isFinite() && it.y.isFinite() })
+        Part(j.getInt("id"), kinds.indexOf(j.getString("type")), j.getDouble("x").toFloat(), j.getDouble("y").toFloat(), j.getInt("rotation"), j.getDouble("value"), j.optDouble("setting", if (j.getString("type") == "potentiometer") 0.5 else 0.0)) }
+    require(parts.all { it.id in 1..100000 && it.t >= 0 && it.r in 0..3 && it.v in ranges[it.t] && it.x.isFinite() && it.y.isFinite() && it.s in 0.0..1.0 })
+    require(parts.all { (it.t != 8 && it.t != 9) || (it.v % 1.0 == 0.0 && it.v.toInt() % 100 < 5) })
+    require(parts.all { it.t != 11 || abs(it.v) >= 0.5 })
     require(parts.map { it.id }.toSet().size == parts.size)
     val c = Circuit(parts, List(w.length()) { i -> val a = w.getJSONArray(i)
         for (h in 0..2 step 2) require(a.getInt(h + 1) in 0 until pins(parts.first { it.id == a.getInt(h) }))
-        (a.getInt(0) * 3 + a.getInt(1)) to (a.getInt(2) * 3 + a.getInt(3)) })
+        (a.getInt(0) * K + a.getInt(1)) to (a.getInt(2) * K + a.getInt(3)) })
     require(c.wires.all { c.index(it.first) >= 0 && c.index(it.second) >= 0 })
     c
 }.getOrNull()
 fun term(p: Part, t: Int): PointF {
-    val (u, v) = if (p.t == 7) listOf(20f to -40f, -40f to 0f, 20f to 40f)[t] else if (changeover(p)) listOf(-40f to 0f, 40f to -20f, 40f to 20f)[t] else (if (t == 0) -40f else 40f) to 0f
+    val (u, v) = if (p.t == 8) (if (t < 5) -40f + 20 * t to 60f else 40f - 20 * (t - 5) to -60f)
+        else if (p.t == 9) (-70f + 20 * (t % 8)) to (if (t < 8) -60f else 60f)
+        else if (p.t == 10) listOf(-40f to 0f, 40f to 0f, 0f to -40f)[t]
+        else if (p.t == 7 || p.t == 11) listOf(20f to -40f, -40f to 0f, 20f to 40f)[t] else if (changeover(p)) listOf(-40f to 0f, 40f to -20f, 40f to 20f)[t] else (if (t == 0) -40f else 40f) to 0f
     val a = p.r * PI / 2
     return PointF(p.x + (u * cos(a) - v * sin(a)).roundToInt(), p.y + (u * sin(a) + v * cos(a)).roundToInt())
 }
-fun solve(c: Circuit, st: MutableMap<Int, DoubleArray> = mutableMapOf(), h: Double = 1e-7, restart: Boolean = true, steps: Int = 1, commit: Boolean = false): Pair<DoubleArray, Int> {
+fun solve(c: Circuit, st: MutableMap<Int, DoubleArray> = mutableMapOf(), h: Double = 1e-7, restart: Boolean = true, steps: Int = 1, commit: Boolean = false): Sol {
     val np = c.parts.size
-    val m = np + c.wires.size
-    val gnd = c.parts.firstOrNull { it.t == 0 }?.let { it.id * 3 + 1 }
-    fun node(k: Int) = if (k == gnd) 0.0 else (1 + 3 * c.index(k) + k % 3).toDouble()
-    val a = DoubleArray(m * 5)
+    val total = np + c.wires.size
+    val gnd = c.parts.firstOrNull { it.t == 0 }?.let { it.id * K + 1 }
+    val nodes = HashMap<Int, Int>()
+    fun node(k: Int) = if (k == gnd) 0.0 else nodes.getOrPut(k) { nodes.size + 1 }.toDouble()
+    // a part can be several engine rows: {type, node a, node b, value, extra}
+    val rows = ArrayList<DoubleArray>()
+    val first = IntArray(np + 1)
+    var junctions = 0
     c.parts.forEachIndexed { i, p ->
-        // a changeover is always closed, to whichever throw is selected
-        val b = if (changeover(p) && p.v.toInt() % 2 == 1) 2 else 1
-        doubleArrayOf(p.t.toDouble(), node(p.id * 3), node(p.id * 3 + b), if (changeover(p)) 27.0 else p.v, if (p.t == 7) node(p.id * 3 + 2) else if (p.t == 4) contact[p.v.toInt() / 2] else 0.5).copyInto(a, i * 5)
+        first[i] = rows.size
+        fun row(t: Int, a: Int, b: Int, value: Double, extra: Double = 0.5) {
+            if (t == 2 || t == 5) junctions++
+            rows.add(doubleArrayOf(t.toDouble(), node(p.id * K + a), node(p.id * K + b), value, extra))
+        }
+        when (p.t) {
+            8, 9 -> {
+                val color = (p.v.toInt() % 100).toDouble()
+                val names = if (p.t == 8) pins7 else pins14
+                val com = names.indexOf("COM")
+                for (seg in segments(p.t)) {
+                    val pin = names.indexOf(seg)
+                    // value 100 and up: common anode
+                    if (p.v >= 100) row(2, com, pin, color) else row(2, pin, com, color)
+                }
+                if (p.t == 8) row(1, 2, 7, 1e-3)
+            }
+            10 -> { row(1, 0, 2, p.v * p.s + 0.5); row(1, 2, 1, p.v * (1 - p.s) + 0.5) }
+            11 -> {
+                row(8, 0, 1, p.v, node(p.id * K + 2))
+                if (p.v > 0) row(5, 2, 0, 1.0) else row(5, 0, 2, 1.0)   // body diode
+            }
+            12 -> row(9, 0, 1, p.v)
+            13 -> if (p.s == 0.0) row(1, 0, 1, 0.05) else row(4, 0, 1, 0.0)
+            // a changeover is always closed, to whichever throw is selected
+            else -> row(p.t, 0, if (changeover(p) && p.v.toInt() % 2 == 1) 2 else 1, if (changeover(p)) 27.0 else p.v,
+                if (p.t == 7) node(p.id * K + 2) else if (p.t == 4) contact[p.v.toInt() / 2] else 0.5)
+        }
     }
-    c.wires.forEachIndexed { j, w ->
-        doubleArrayOf(1.0, node(w.first), node(w.second), 1e-3, 0.0).copyInto(a, (np + j) * 5)
-    }
-    val out = DoubleArray(m * 3)
+    first[np] = rows.size
+    c.wires.forEach { w -> rows.add(doubleArrayOf(1.0, node(w.first), node(w.second), 1e-3, 0.0)) }
+    val m = rows.size
+    val n = nodes.size + 1
+    if (m > 200 || n + junctions > 256) return Sol(DoubleArray(total * 3), 3)
+    val a = DoubleArray(m * 5)
+    rows.forEachIndexed { k, r -> r.copyInto(a, k * 5) }
+    val raw = DoubleArray(m * 3)
     val x = DoubleArray(m * 2)
-    c.parts.forEachIndexed { i, p -> st[p.id]?.copyInto(x, i * 2) }
-    val code = if (c.parts.none { it.t == 3 || it.t == 6 }) M.sim(3 * np + 1, m, a, out)
-        else M.tran(3 * np + 1, m, a, x, out, h, steps, if (restart) 1 else 0)
-    if (commit && code == 0) c.parts.forEachIndexed { i, p -> if (p.t == 3 || p.t == 6) st[p.id] = doubleArrayOf(x[2 * i], x[2 * i + 1]) }
-    return (if (code == 0) out else DoubleArray(m * 3)) to code
+    c.parts.forEachIndexed { i, p -> st[p.id]?.copyInto(x, first[i] * 2) }
+    val code = if (c.parts.none { it.t == 3 || it.t == 6 }) M.sim(n, m, a, raw)
+        else M.tran(n, m, a, x, raw, h, steps, if (restart) 1 else 0)
+    if (code != 0) return Sol(DoubleArray(total * 3), code)
+    if (commit) c.parts.forEachIndexed { i, p -> if (p.t == 3 || p.t == 6) st[p.id] = doubleArrayOf(x[2 * first[i]], x[2 * first[i] + 1]) }
+    // back to one {v, i, p} per part and per wire
+    val out = DoubleArray(total * 3)
+    val seg = HashMap<Int, DoubleArray>()
+    c.parts.forEachIndexed { i, p ->
+        val k = first[i] * 3
+        when (p.t) {
+            8, 9 -> {
+                val rs = first[i] until first[i] + segments(p.t).size
+                seg[p.id] = rs.map { raw[3 * it + 1] }.toDoubleArray()
+                out[3 * i] = rs.maxOf { raw[3 * it] }
+                out[3 * i + 1] = rs.sumOf { raw[3 * it + 1] }
+                out[3 * i + 2] = rs.sumOf { raw[3 * it + 2] }
+            }
+            10 -> { out[3 * i] = raw[k] + raw[k + 3]; out[3 * i + 1] = raw[k + 1]; out[3 * i + 2] = raw[k + 2] + raw[k + 5] }
+            else -> raw.copyInto(out, 3 * i, k, k + 3)
+        }
+    }
+    raw.copyInto(out, 3 * np, 3 * first[np], 3 * m)
+    return Sol(out, 0, seg)
 }
 fun fmt(v: Double, u: String): String {
     val a = abs(v)

@@ -28,6 +28,12 @@
                     <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_diode"/>
                     <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_inductor"/>
                     <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_transistor"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_seg7"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_seg14"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_pot"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_mosfet"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_lamp"/>
+                    <com.google.android.material.button.MaterialButton style="@style/Widget.Sim.PartButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/part_fuse"/>
                 </LinearLayout>
             </HorizontalScrollView>
         </LinearLayout>

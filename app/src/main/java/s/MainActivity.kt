@@ -13,7 +13,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class MainActivity : AppCompatActivity() {
     private fun pick(t: Int, done: (Double) -> Unit): Unit {
-        if (t in numeric) return done(listOf(9.0, 330.0, 0.0, 0.001, 0.0, 0.0, 0.1)[t])
+        if (t in numeric) return done(mapOf(0 to 9.0, 1 to 330.0, 3 to 0.001, 6 to 0.1, 10 to 10000.0, 12 to 6.0, 13 to 0.1).getValue(t))
         val own = catalog.filter { it.t == t }
         MaterialAlertDialogBuilder(this).setItems(own.map { it.name }.toTypedArray()) { _, i -> done(own[i].v) }.show()
     }
@@ -62,14 +62,15 @@ class MainActivity : AppCompatActivity() {
             true
         }
     }
-    private val numeric = listOf(0, 1, 3, 6)
+    private val numeric = listOf(0, 1, 3, 6, 10, 12, 13)
     private fun edit(p: Part) {
         if (p.t !in numeric) return pick(p.t) { board.setValue(p.id, it) }
         val v = layoutInflater.inflate(R.layout.dialog_value, null)
         val input = v.findViewById<EditText>(R.id.input)
         val unit = if (p.t == 3) 1e-6 else 1.0
         input.setText((p.v / unit).toString())
-        val title = listOf(R.string.title_volts, R.string.title_ohms, 0, R.string.title_microfarads, 0, 0, R.string.title_henries)[p.t]
+        val title = mapOf(0 to R.string.title_volts, 1 to R.string.title_ohms, 3 to R.string.title_microfarads, 6 to R.string.title_henries,
+            10 to R.string.title_ohms, 12 to R.string.title_rated_volts, 13 to R.string.title_amps).getValue(p.t)
         MaterialAlertDialogBuilder(this).setTitle(title).setView(v).setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.apply) { _, _ ->
                 val n = input.text.toString().toDoubleOrNull()

@@ -1,4 +1,5 @@
 // Modified nodal analysis, Newton-Raphson, TR-BDF2 transient. No libc except libm.
+extern "C" double sqrt(double);
 extern "C" double exp(double); extern "C" double log(double);
 static double A[256][257], vd[200], vw[200];
 static int nNodes;
@@ -125,11 +126,21 @@ static void bjt(const double*q,double vbe,double vbc){const double T=0.025852,Is
  add(c,e,b,e,gf,s*(f-r-gf*vbe+gr*vbc),b,c,-gr);
  add(b,e,b,e,gf/bf,s*(f-gf*vbe)/bf);
  add(b,c,b,c,gr/rv,s*(r-gr*vbc)/rv);}
+// type 8 MOSFET, square law: a=drain b=gate col4=source value=threshold (negative: P-channel)
+static void idsat(double vgs,double vds,double vt,double&i,double&gm,double&gd){const double k=0.1,l=0.01;
+ double o=vgs-vt;if(o<=0){i=gm=gd=0;return;}double c=1+l*vds;
+ if(vds<o){i=k*(o-vds/2)*vds*c;gm=k*vds*c;gd=k*(o-vds)*c+k*(o-vds/2)*vds*l;}
+ else{i=k*o*o/2*c;gm=k*o*c;gd=k*o*o/2*l;}}
+static double mosfet(double vt,double vgs,double vds,double&gm,double&gd){double i;
+ if(vds>=0){idsat(vgs,vds,vt,i,gm,gd);return i;}
+ double a,b;idsat(vgs-vds,-vds,vt,i,a,b);gm=-a;gd=a+b;return -i;}
+// type 9 filament lamp, 1 W at its rated voltage: resistance rises tenfold from cold to hot
+static double lamp(double vr,double v,double&y){double g0=10/(vr*vr),u=sqrt(ab(v)/vr),d=1+9*u;y=g0*(1+4.5*u)/(d*d);return g0*v/d;}
 static int solve(int n,int m,const double*c,const double*G,const double*J,double*out){
  double V[256]={0},X[256],is[200],nv[200],rs[200],vc[200];
  const double VT=0.025852,VF[16]={2.0,2.2,3.1,2.1,3.2,2.05,1.3,3.4,3.0,2.02,1.9,3.0,2.4,3.05,3.15,3.12};
  const double DM[19][3]={{2.52e-9,1.752,.568},{14.1e-9,1.984,.034},{7e-9,1.8,.034},{63e-9,1.7,.014},{3e-6,1.1,.04},{2e-5,1.05,.03},{2e-7,1.05,2},{2e-7,1.3,7},{1e-7,1.1,3},{5e-10,1.7,.05},{7e-9,1.8,.035},{50e-9,1.7,.015},{2e-5,1.05,.035},{3e-7,1.1,4},{3e-7,1.4,10},{6e-10,1.7,.04},{1e-14,1.5,1},{1e-14,2,.5},{1e-9,2,1}};
- int N=n,nj=0,nq=0;for(int k=0;k<m;k++)nq+=c[5*k]==7;
+ int N=n,nj=0,nq=0;for(int k=0;k<m;k++)nq+=c[5*k]==7||c[5*k]==8||c[5*k]==9;
  for(int k=0;k<m;k++){int t=c[5*k];if(t!=2&&t!=5)continue;
   int d=t==5?(int)c[5*k+3]:0;nv[k]=(t==2?2:DM[d][1])*VT;rs[k]=t==2?5:DM[d][2];is[k]=t==2?.02/(exp((VF[(int)c[5*k+3]]-.1)/nv[k])-1):DM[d][0];
   vc[k]=nv[k]*log(nv[k]/(1.41421356*is[k]));N++;nj++;}
@@ -143,6 +154,8 @@ static int solve(int n,int m,const double*c,const double*G,const double*J,double
    else if(t==3||t==6)add(a,b,a,b,G[k],J[k]);
    else if(t==4){if((int)q[3]&1)add(a,b,a,b,1/(q[4]>0?q[4]:1e-3),0);}
    else if(t==7)bjt(q,vd[k],vw[k]);
+   else if(t==8){int src=q[4];double p=q[3]<0?-1:1,gm,gd,i=mosfet(ab(q[3]),vd[k],vw[k],gm,gd);add(a,src,b,src,gm,p*(i-gm*vd[k]-gd*vw[k]),a,src,gd);}
+   else if(t==9){double y,i=lamp(q[3],vd[k],y);add(a,b,a,b,y,i-y*vd[k]);}
    else{double Y,I;if(t==5&&q[3]>=16){special(q[3],vd[k],I,Y);I-=Y*vd[k];}else{double e=exp(vd[k]/nv[k]);Y=is[k]*e/nv[k];I=is[k]*(e-1)-Y*vd[k];}add(a,x,a,x,1/rs[k],0);add(x,b,x,b,Y,I);x++;}}
   if(!linear(N,X))return 1;
   for(int i=0;i<N;i++)V[i]=X[i];
@@ -150,15 +163,20 @@ static int solve(int n,int m,const double*c,const double*G,const double*J,double
   for(int k=0,x=n;k<m;k++){int t=c[5*k];if(t==7){int C=c[5*k+1],B=c[5*k+2],Em=c[5*k+4];double s=c[5*k+3]<0?-1:1,T=0.025852,cr=T*log(T/1.41421356e-14);
     double u=s*(V[B]-V[Em]),w=s*(V[B]-V[C]);if(ab(u-vd[k])>d)d=ab(u-vd[k]);if(ab(w-vw[k])>d)d=ab(w-vw[k]);
     vd[k]=pj(u,vd[k],T,cr,lim);vw[k]=pj(w,vw[k],T,cr,lim);continue;}
+   if(t==8){int D=c[5*k+1],Gt=c[5*k+2],S=c[5*k+4];double p=c[5*k+3]<0?-1:1,u=p*(V[Gt]-V[S]),w=p*(V[D]-V[S]);
+    if(ab(u-vd[k])>d)d=ab(u-vd[k]);if(ab(w-vw[k])>d)d=ab(w-vw[k]);
+    if(ab(u-vd[k])>1){u=vd[k]+(u>vd[k]?1:-1);lim=true;}if(ab(w-vw[k])>2){w=vw[k]+(w>vw[k]?2:-2);lim=true;}vd[k]=u;vw[k]=w;continue;}
+   if(t==9){double v=V[(int)c[5*k+1]]-V[(int)c[5*k+2]];if(ab(v-vd[k])>d)d=ab(v-vd[k]);vd[k]=v;continue;}
    if(t!=2&&t!=5)continue;
    double v=V[x++]-V[(int)c[5*k+2]],o=vd[k],u=nv[k];if(ab(v-o)>d)d=ab(v-o);
    if((int)c[5*k]==5&&c[5*k+3]>=16){if(ab(v-o)>.1){v=o+(v>o?.1:-.1);lim=true;}}
    else if(v>vc[k]&&ab(v-o)>2*u){double z=1+(v-o)/u;v=o>0?(z>0?o+u*log(z):vc[k]):u*log(v/u);lim=true;}vd[k]=v;}
   if((!nj&&!nq)||(!lim&&d<1e-9&&it>0)){
    for(int k=0,x=n;k<m;k++){const double*q=c+5*k;int t=q[0],a=q[1];double v=V[a]-V[(int)q[2]],i;
-    if(t==0)i=(q[3]-v)/q[4];else if(t==1)i=v/q[3];else if(t==3||t==6)i=G[k]*v+J[k];else if(t==4)i=((int)q[3]&1)?v/(q[4]>0?q[4]:1e-3):0;else i=(V[a]-V[x++])/rs[k];
+    double y;if(t==9)i=lamp(q[3],v,y);else if(t==0)i=(q[3]-v)/q[4];else if(t==1)i=v/q[3];else if(t==3||t==6)i=G[k]*v+J[k];else if(t==4)i=((int)q[3]&1)?v/(q[4]>0?q[4]:1e-3):0;else i=(V[a]-V[x++])/rs[k];
     if(t==7){int e=q[4];double s=q[3]<0?-1:1,f=1e-14*(exp(vd[k]/0.025852)-1),r=1e-14*(exp(vw[k]/0.025852)-1),ic=s*(f-1.5*r),ib=s*(f/ab(q[3])+r/2);
      v=V[a]-V[e];out[3*k]=v;out[3*k+1]=ic;out[3*k+2]=v*ic+(V[(int)q[2]]-V[e])*ib;continue;}
+    if(t==8){int src=q[4];double p=q[3]<0?-1:1,gm,gd;v=V[a]-V[src];i=p*mosfet(ab(q[3]),p*(V[(int)q[2]]-V[src]),p*v,gm,gd);}
     out[3*k]=v;out[3*k+1]=i;out[3*k+2]=v*i;}
    for(int i=0;i<n;i++)Vp[i]=V[i];
    return 0;}
@@ -176,16 +194,16 @@ static int find(int*p,int i){while(p[i]!=i)i=p[i]=p[p[i]];return i;}
 static void split(int n,int m,const double*c){
  static int p[256],root[200],loc[256];
  for(int i=0;i<n;i++)p[i]=i;
- for(int k=0;k<m;k++){const double*q=c+5*k;int a=q[1],b=q[2],e=q[0]==7?(int)q[4]:0,x=0;
+ for(int k=0;k<m;k++){const double*q=c+5*k;int a=q[1],b=q[2],e=q[0]==7||q[0]==8?(int)q[4]:0,x=0;
   int t[3]={a,b,e};for(int h=0;h<3;h++)if(t[h]){if(x)p[find(p,t[h])]=find(p,x);else x=t[h];}}
- for(int k=0;k<m;k++){const double*q=c+5*k;int a=q[1],b=q[2],e=q[0]==7?(int)q[4]:0,x=a?a:b?b:e;root[k]=x?find(p,x):0;}
+ for(int k=0;k<m;k++){const double*q=c+5*k;int a=q[1],b=q[2],e=q[0]==7||q[0]==8?(int)q[4]:0,x=a?a:b?b:e;root[k]=x?find(p,x):0;}
  static bool done[200];for(int k=0;k<m;k++)done[k]=false;
  ni=0;int at=0;
  for(int k=0;k<m;k++){if(done[k])continue;first[ni]=at;
   for(int i=0;i<n;i++)loc[i]=-1;loc[0]=0;int used=1;
   for(int j=k;j<m;j++){if(done[j]||root[j]!=root[k])continue;done[j]=true;ord[at]=j;
    double*d=C2+5*at;for(int h=0;h<5;h++)d[h]=c[5*j+h];
-   int cols[3]={1,2,4};for(int h=0;h<(d[0]==7?3:2);h++){int v=d[cols[h]];if(loc[v]<0)loc[v]=used++;d[cols[h]]=loc[v];}
+   int cols[3]={1,2,4};for(int h=0;h<(d[0]==7||d[0]==8?3:2);h++){int v=d[cols[h]];if(loc[v]<0)loc[v]=used++;d[cols[h]]=loc[v];}
    at++;}
   nn[ni++]=used;}
  first[ni]=at;}
