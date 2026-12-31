@@ -82,12 +82,14 @@ class BoardView(x: Context, a: AttributeSet?) : View(x, a) {
     override fun onDraw(g: Canvas) {
         val now = System.nanoTime()
         if (c.parts.any { it.t == 3 || it.t == 6 }) {
-            val h = ((now - last) / 1e9).coerceIn(1e-4, .05) / 10
-            res = run(h, fresh, 10, true); fresh = false
-            if (now - shown > 200_000_000) { shown = now; post { report() } }
+            // solve about 30 times a second, not on every screen refresh
+            val dt = (now - last) / 1e9
+            if (fresh || dt >= 1.0 / 32) {
+                res = run(dt.coerceIn(1e-4, .05) / 4, fresh, 4, true); fresh = false; last = now
+                if (now - shown > 200_000_000) { shown = now; post { report() } }
+            }
             postInvalidateOnAnimation()
-        }
-        last = now
+        } else last = now
         val fg = col(R.color.fg)
         g.drawColor(col(R.color.bg))
         g.translate(ox, oy); g.scale(zoom, zoom)

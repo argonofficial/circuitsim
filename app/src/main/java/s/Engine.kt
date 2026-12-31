@@ -56,9 +56,17 @@ fun term(p: Part, t: Int): PointF {
 fun solve(c: Circuit, st: MutableMap<Int, DoubleArray> = mutableMapOf(), h: Double = 1e-7, restart: Boolean = true, steps: Int = 1, commit: Boolean = false): Sol {
     val np = c.parts.size
     val total = np + c.wires.size
-    val gnd = c.parts.firstOrNull { it.t == 0 }?.let { it.id * K + 1 }
+    // wires are ideal: all the pins they join are one node, which keeps the matrix small
+    val root = HashMap<Int, Int>()
+    fun find(k: Int): Int { var x = k; while (true) x = root[x] ?: return x }
+    fun join(a: Int, b: Int) { val x = find(a); val y = find(b); if (x != y) root[x] = y }
+    c.wires.forEach { join(it.first, it.second) }
+    c.parts.filter { it.t == 8 }.forEach { join(it.id * K + 2, it.id * K + 7) }   // the two commons
+    val gnd = c.parts.firstOrNull { it.t == 0 }?.let { find(it.id * K + 1) }
     val nodes = HashMap<Int, Int>()
-    fun node(k: Int) = if (k == gnd) 0.0 else nodes.getOrPut(k) { nodes.size + 1 }.toDouble()
+    fun node(k: Int) = find(k).let { if (it == gnd) 0.0 else nodes.getOrPut(it) { nodes.size + 1 }.toDouble() }
+    // the pins each row's current flows between, to work out the wire currents afterwards
+    val ends = ArrayList<Pair<Int, Int>>()
     // a part can be several engine rows: {type, node a, node b, value, extra}
     val rows = ArrayList<DoubleArray>()
     val first = IntArray(np + 1)
@@ -68,6 +76,8 @@ fun solve(c: Circuit, st: MutableMap<Int, DoubleArray> = mutableMapOf(), h: Doub
         fun row(t: Int, a: Int, b: Int, value: Double, extra: Double = 0.5) {
             if (t == 2 || t == 5) junctions++
             rows.add(doubleArrayOf(t.toDouble(), node(p.id * K + a), node(p.id * K + b), value, extra))
+            // transistor and MOSFET current runs from pin a to pin 2 (b is the base or gate)
+            ends.add(p.id * K + a to p.id * K + (if (t == 7 || t == 8) 2 else b))
         }
         when (p.t) {
             8, 9 -> {
@@ -79,7 +89,6 @@ fun solve(c: Circuit, st: MutableMap<Int, DoubleArray> = mutableMapOf(), h: Doub
                     // value 100 and up: common anode
                     if (p.v >= 100) row(2, com, pin, color) else row(2, pin, com, color)
                 }
-                if (p.t == 8) row(1, 2, 7, 1e-3)
             }
             10 -> { row(1, 0, 2, p.v * p.s + 0.5); row(1, 2, 1, p.v * (1 - p.s) + 0.5) }
             11 -> {
@@ -94,7 +103,6 @@ fun solve(c: Circuit, st: MutableMap<Int, DoubleArray> = mutableMapOf(), h: Doub
         }
     }
     first[np] = rows.size
-    c.wires.forEach { w -> rows.add(doubleArrayOf(1.0, node(w.first), node(w.second), 1e-3, 0.0)) }
     val m = rows.size
     val n = nodes.size + 1
     if (m > 200 || n + junctions > 256) return Sol(DoubleArray(total * 3), 3)
@@ -124,9 +132,44 @@ fun solve(c: Circuit, st: MutableMap<Int, DoubleArray> = mutableMapOf(), h: Doub
             else -> raw.copyInto(out, 3 * i, k, k + 3)
         }
     }
-    raw.copyInto(out, 3 * np, 3 * first[np], 3 * m)
+    wireCurrents(c, rows, ends, raw, out)
     return Sol(out, 0, seg)
 }
+// Kirchhoff's current law over each group of joined pins: a wire carries what the pins beyond it draw
+private fun wireCurrents(c: Circuit, rows: List<DoubleArray>, ends: List<Pair<Int, Int>>, raw: DoubleArray, out: DoubleArray) {
+    val drawn = HashMap<Int, Double>()
+    ends.forEachIndexed { k, e ->
+        // a battery row reports the current it delivers, the opposite direction to the others
+        val i = if (rows[k][0] == 0.0) -raw[3 * k + 1] else raw[3 * k + 1]
+        drawn[e.first] = (drawn[e.first] ?: 0.0) + i
+        drawn[e.second] = (drawn[e.second] ?: 0.0) - i
+    }
+    val next = HashMap<Int, ArrayList<Pair<Int, Int>>>()   // pin -> (other pin, wire number)
+    c.wires.forEachIndexed { j, w ->
+        next.getOrPut(w.first) { ArrayList() }.add(w.second to j)
+        next.getOrPut(w.second) { ArrayList() }.add(w.first to j)
+    }
+    // start each group at an emitter, else a base: those pins' own currents are not known here
+    val transistors = c.parts.filter { it.t == 7 }.map { it.id }.toSet()
+    fun rank(k: Int) = if (k / K !in transistors) 2 else if (k % K == 2) 0 else if (k % K == 1) 1 else 2
+    val seen = HashSet<Int>()
+    for (start in next.keys.sortedBy { rank(it) }) {
+        if (!seen.add(start)) continue
+        val order = arrayListOf(Triple(start, -1, -1))   // pin, parent pin, wire to parent
+        var h = 0
+        while (h < order.size) {
+            val pin = order[h++].first
+            next[pin]?.forEach { (other, j) -> if (seen.add(other)) order.add(Triple(other, pin, j)) }
+        }
+        for (n in order.size - 1 downTo 1) {
+            val (pin, parent, j) = order[n]
+            val i = drawn[pin] ?: 0.0
+            out[3 * (c.parts.size + j) + 1] = if (c.wires[j].first == parent) i else -i
+            drawn[parent] = (drawn[parent] ?: 0.0) + i
+        }
+    }
+}
+
 fun fmt(v: Double, u: String): String {
     val a = abs(v)
     return when {

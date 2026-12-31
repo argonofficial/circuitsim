@@ -34,7 +34,7 @@ static bool lu(double M[][257],int N,double*x){
 // backward error of x, row by row
 static bool good(double M[][257],int N,const double*x){
  for(int i=0;i<N;i++){double r=-M[i][N],s=ab(M[i][N]);for(int j=0;j<N;j++){r+=M[i][j]*x[j];s+=ab(M[i][j]*x[j]);}
-  if(!(ab(r)<=1e-10*s+1e-14))return false;}
+  if(!(ab(r)<=1e-9*s+1e-11))return false;}
  return true;}
 // Krylov: BiCGSTAB preconditioned with ILU(0)
 static bool krylov(double M[][257],int N,double*x){
@@ -238,7 +238,7 @@ static int step(int n,int m,const double*c,double*s,double*out,double h,bool be)
 // A circuit that flips (multivibrator) may not converge at the frame's step: retry as two halves
 static int advance(int n,int m,const double*c,double*s,double*out,double h,bool be,int depth){
  double d0[200],w0[200];for(int k=0;k<m;k++){d0[k]=vd[k];w0[k]=vw[k];}
- Gp=depth?1e-8/h:0;
+ Gp=depth?1e-7/h:0;
  itMax=depth<14?60:500;
  int r=step(n,m,c,s,out,h,be);
  itMax=500;
